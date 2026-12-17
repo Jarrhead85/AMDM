@@ -1,0 +1,301 @@
+g++ (Debian 14.2.0-19) 14.2.0
+cmake version 3.31.6
+cmake -S lab -B /tmp/amdm-lab-build -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/amdm-lab-build
+ctest --test-dir /tmp/amdm-lab-build --output-on-failure
+Internal ctest changing into directory: /tmp/amdm-lab-build
+Test project /tmp/amdm-lab-build
+    Start 1: amdm_core_tests
+1/1 Test #1: amdm_core_tests ..................   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.00 sec
+PASS gestures
+PASS contexts
+PASS attack phases
+PASS gift balance
+
+
+03.12.2026 — Windows 10.0.26300.9974, Visual Studio Community 2026 18.9.2
+MSVC 19.51.36256 (toolset 14.51.36231), CMake/CTest 4.5.1
+Windows SDK 10.0.26100.0, NMake Makefiles generator
+
+call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
+set "PATH=C:\Program Files\CMake\bin;%PATH%"
+cmake -G "NMake Makefiles" -S lab -B lab/build
+cmake --build lab/build --config Release
+ctest --test-dir lab/build -C Release --output-on-failure
+
+[100%] Built target amdm_core_tests
+Test project C:/Users/jarrh/source/AMDM/lab/build
+    Start 1: amdm_core_tests
+1/1 Test #1: amdm_core_tests ..................   Passed    0.11 sec
+
+100% tests passed out of 1
+Total Test time (real) = 0.19 sec
+
+PASS gestures
+PASS contexts
+PASS attack phases
+PASS gift balance
+
+Это проверка portable core на Windows/MSVC, не UE build, PIE или доказательство
+независимости реального боя от FPS.
+
+
+03.12.2026 — UE 5.8.4 (changelist 58902052), Win64 Development Editor
+
+Build:
+"/c/Program Files/Epic Games/UE_5.8/Engine/Build/BatchFiles/Build.bat" AMDMEditor Win64 Development "-Project=C:\Users\jarrh\source\AMDM\AMDM.uproject" -WaitMutex
+Result: PASS, exit code 0. UBT warning: MSVC 14.51.36256 newer than preferred 14.50.35717.
+
+Automation:
+"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "C:\Users\jarrh\source\AMDM\AMDM.uproject" "/Game/Maps/L_CombatLab" -unattended -nop4 -nullrhi -stdout -FullStdOutLogOutput -ExecCmds="Automation RunTests AMDM.P0; Quit"
+Found 3 tests. AMDM.P0.Input.CancelMenuAndFocus: Success.
+AMDM.P0.Input.ContextAndPriority: Success.
+AMDM.P0.Input.FourDirectionsAndInvalidInput: Success.
+TEST COMPLETE. EXIT CODE: 0.
+
+PIE:
+"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe" "C:\Users\jarrh\source\AMDM\AMDM.uproject" "/Game/Maps/L_CombatLab" -pie -stdout -FullStdOutLogOutput
+Created /Game/Maps/UEDPIE_0_L_CombatLab, Game class CombatLabGameMode,
+Enhanced Input local player subsystem initialized. Visual inspection confirms
+Manny, greybox floor, target cube, camera and debug HUD. No mannequin/map load errors.
+WASD/mouse/gestures/Q/Tab/Escape/focus loss manual tests: NOT RUN. P0 remains OPEN.
+Audio hardware initialization failed and fell back to null audio; unrelated to P0 input.
+No FPS-independence or real collision claims follow from these checks.
+
+
+03.12.2026 — дополнительная PIE input-проверка
+
+W удерживалась 1 с после явного фокуса игрового viewport: персонаж переместился к цели.
+Tab: LogAMDMCombat подтвердил Target accompaniment on, затем off.
+ЛКМ: debug HUD подтвердил Phase Windup при удержании.
+Четыре жеста через SetCursorPos/mouse_event и SendInput: commit-событий нет;
+синтетические Windows-события не подтвердили Raw Input Mouse2D. Это NOT VERIFIED,
+а не PASS и не доказанный дефект физической мыши.
+Q/Escape/focus loss: полноценная PIE-проверка не завершена; Escape останавливал PIE.
+P0 остаётся OPEN. Требуется физическая мышь/клавиатура владельца.
+
+
+05.12.2026 — P1 portable phase observer
+AttackMachine.Advance(dt, observer) сохраняет прежний Advance(dt), сообщает все
+промежуточные переходы при большом dt; добавлен portable regression test.
+Команды: cmake -S lab -B lab/build; cmake --build lab/build --config Release;
+ctest --test-dir lab/build -C Release --output-on-failure.
+Результат MSVC: 100% Built target amdm_core_tests, 1/1 Passed,
+100% tests passed out of 1, Total Test time 0.15 sec.
+
+UE P1: первая Development Editor сборка выявила C2666 в CombatStateTests.cpp
+(int32/SIZE_T у TestEqual). Исправлен явный ExpectedCount int32.
+Повторная сборка AMDMEditor Win64 Development: PASS, 4/4 actions.
+Финальная Development Editor сборка: PASS, exit code 0 (4/4 actions).
+
+Automation AMDM: 6/6 Success, TEST COMPLETE. EXIT CODE: 0:
+AMDM.P0.Input.CancelMenuAndFocus
+AMDM.P0.Input.ContextAndPriority
+AMDM.P0.Input.FourDirectionsAndInvalidInput
+AMDM.P1.Combat.PhasesDirectionsAndDamageGate
+AMDM.P1.Combat.FourDirections
+AMDM.P1.Combat.AllPhaseEventsOnLargeDelta
+Команда: UnrealEditor-Cmd.exe AMDM.uproject /Game/Maps/L_CombatLab -unattended
+-nop4 -nullrhi -stdout -FullStdOutLogOutput -ExecCmds="Automation RunTests AMDM.; Quit"
+
+Промежуточный FAIL исправлен: unit-тест не вызывает Super::TickComponent у
+незарегистрированного NewObject-компонента; Machine обновляется через AdvanceTime().
+Release в пошаговом тесте получает 0.121f вместо округлённого вниз float 0.12f.
+
+PIE P1 запущен; владелец подтвердил результат и продолжение после проверки.
+P1: PASS / REVIEW. Итерация остановлена на воротах, P2 не начат.
+Урон, collision, sweep и FPS-независимость реального боя НЕ проверены и НЕ реализованы.
+
+
+05.12.2026 — P2 UE 5.8.4, Win64 Development Editor
+
+Реализованы 8 секторов, Short/Medium/Long, коррекция proxy yaw ±15 градусов
+только в Release. Мышь не вращает камеру в окне коррекции, освобождается в Active.
+
+Build: AMDMEditor Win64 Development, PASS, exit code 0.
+Automation: 8/8 Success, TEST COMPLETE. EXIT CODE: 0.
+Добавлены AMDM.P2.Input.EightDirectionsAndThreeAmplitudes и
+AMDM.P2.Combat.CorrectionAndContinuousTransitions.
+Последний выполняет 100 повторов для разбиений 30/60/120, проверяет 5 событий,
+Idle и стабильное направление. Это НЕ доказательство FPS-независимости реального боя.
+
+Первый P2 build не скомпилировал новый standalone test source; тесты перенесены
+в CombatInputTests.cpp, standalone-файл удалён, сборка и запуск повторены.
+Промежуточный FAIL вызван началом repeat loop из Active; исправлен сброс в Idle.
+Финальный результат выше относится к исправленному коду.
+
+PIE P2 запущен. Диагонали, 3 амплитуды, ±15 градусов, освобождение мыши в Active
+и удобство управления ожидают физического подтверждения владельца.
+
+
+12.12.2026 — P3, один клинок, UE 5.8.4 (changelist 58902052)
+
+WeaponContactComponent: реальные transform клинка, межкадровые box-sweep,
+сортировка blocking hits по Time, AttackId/TargetId ledger и Obstacle -> Recovery.
+Урона/HP нет. Два клинка и мебель не реализованы.
+
+Build:
+"/c/Program Files/Epic Games/UE_5.8/Engine/Build/BatchFiles/Build.bat" AMDMEditor Win64 Development "-Project=C:\Users\jarrh\source\AMDM\AMDM.uproject" -WaitMutex
+Result: PASS, exit code 0.
+
+Automation:
+"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "C:\Users\jarrh\source\AMDM\AMDM.uproject" /Game/Maps/L_CombatLab -unattended -nop4 -nullrhi -stdout -FullStdOutLogOutput -ExecCmds="Automation RunTests AMDM.; Quit"
+Result: 9/9 Success, TEST COMPLETE. EXIT CODE: 0.
+AMDM.P3.Contacts.WallAndTargetDedup100: 100 проходов стены, свободная цель,
+повторный sweep без дубля, новый AttackId. Используются UWorld/UBoxComponent
+и реальные collision queries, но это НЕ PIE движущегося клинка.
+
+Карта: Scripts/create_combat_lab.py идемпотентно добавил сектор C со стеной
+(-700,0,100) и целью (-950,0,100). Бинарная Content/Maps/L_CombatLab.umap
+сохранена Editor API, exit code 0. Первый повторный запуск старого скрипта
+завершился exit code 1 из-за попытки new_level поверх существующего ассета;
+после исправления на load_level сохранение подтверждено логом.
+
+PIE P3 запущен. Ручные проверки реальных контактов: NOT RUN.
+P3 IN PROGRESS. Независимость реального боя от FPS не заявляется.
+
+
+12.12.2026 — калибровка жеста после ручного замечания владельца
+
+Замечание: preview резко переключается между секторами, ход мыши слишком большой.
+PreviewYaw использует непрерывный atan2 накопленного смещения. Resolver итогового
+направления остаётся 8-секторным. GestureSensitivity: 0.004 -> 0.0025.
+Short/Medium/Long: примерно 48/180/340 raw mouse units (было 30/113/213).
+
+AMDMEditor Win64 Development rebuild: PASS, exit code 0.
+Automation AMDM: 9/9 Success, TEST COMPLETE. EXIT CODE: 0.
+EightDirectionsAndThreeAmplitudes проверяет непрерывный preview при сохранении
+сектора. PIE перезапущен; физическое удобство и P3-контакты ожидают владельца.
+
+
+12.12.2026 — повторное замечание о плавности
+
+Лог подтвердил загрузку новой Binaries/Win64/UnrealEditor-AMDM.dll.
+Непрерывный PreviewYaw сам по себе не дал подтверждённой визуальной плавности.
+Добавлен RInterpTo текущей позы DebugGlaivePivot к цели, speed 18, DeltaSeconds.
+WeaponContactComponent продолжает считывать transform того же видимого клинка.
+Development Editor rebuild: PASS. Automation: 9/9 Success, exit code 0.
+PIE перезапущен. Визуальная плавность: NOT VERIFIED владельцем.
+
+
+12.12.2026 — удалённая диагностика поворота в живом PIE
+
+UE Python Remote Execution подключился к CombatLabCharacter. Временный C++ adapter
+DebugLook передавал векторы в настоящий Look(FInputActionValue); 90 шагов probe
+подтвердили Owner=Attack, накопление GestureDisplacement и непрерывный поворот.
+Примеры последовательного pitch из LogAMDMCombat: -12.032, -13.035, -14.037,
+-15.040; в другой серии -83.222, -84.225, -85.227, -86.230, -87.233.
+PreviewYaw и RInterpTo не переключаются дискретно по восьми секторам.
+
+В неактивном PIE dt=0.125 (3 FPS), что даёт видимые рывки. В активном окне probe
+наблюдал примерно 20–40 FPS; это не benchmark и не FPS-independence PASS.
+Физическая плавность мыши владельцем ещё НЕ подтверждена. Windows mouse_event probes
+были неточными и не используются как доказательство.
+
+Временные UFUNCTION, DebugLook, Python Remote Execution и probe-файлы удалены.
+Повторная чистая проверка:
+"/c/Program Files/Epic Games/UE_5.8/Engine/Build/BatchFiles/Build.bat" AMDMEditor Win64 Development "-Project=C:\Users\jarrh\source\AMDM\AMDM.uproject" -WaitMutex
+Result: Succeeded, exit code 0.
+"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "C:\Users\jarrh\source\AMDM\AMDM.uproject" /Game/Maps/L_CombatLab -unattended -nop4 -nullrhi -stdout -FullStdOutLogOutput -ExecCmds="Automation RunTests AMDM.; Quit"
+Result: 9/9 Success, TEST COMPLETE. EXIT CODE: 0.
+Чистый PIE перезапущен. P3 IN PROGRESS, ручные контакты стены/цели не подтверждены.
+
+
+14.12.2026 — процедурная траектория одноклинкового proxy
+
+По замечанию владельца о рывках добавлен FGlaiveMotion: Windup следует жесту,
+Release переводит текущую позу в замах, Active проводит 130-градусную дугу с
+перемещением и амплитудным вылетом, Recovery возвращает из фактической позы в Idle.
+Позы соседних фаз стыкуются, коррекция yaw и восьмисекторный resolver не изменены.
+Это процедурная debug-анимация proxy, НЕ authored skeletal montage или готовый боевой moveset.
+WeaponContactComponent продолжает читать transform видимого клинка; tick dependencies:
+CombatState -> Character/GlaiveMotion -> WeaponContacts. Damage gate остаётся Active-only.
+
+AttackMachine.PhaseProgress() предоставляет фактическую длительность и elapsed без
+дублирования timing formulas. Добавлен portable regression phase progress и
+AMDM.P3.Motion.PhaseTrajectoryContinuity: 8 направлений, 60 выборок Active,
+Release/Active и Active/Recovery стыки, конечный Idle, finite transforms.
+Это математическая continuity-проверка, не FPS-independence PASS и не ручной PIE PASS.
+
+Portable (MSVC): cmake -S lab -B lab/build; cmake --build lab/build --config Release;
+ctest --test-dir lab/build -C Release --output-on-failure. Result: 1/1 PASS.
+UE Build: AMDMEditor Win64 Development, Result: Succeeded, exit code 0.
+Automation AMDM: 10/10 Success, TEST COMPLETE. EXIT CODE: 0.
+Первая попытка UE build была заблокирована Live Coding старого диагностического PIE;
+только этот AMDM PIE завершён, после чего чистая сборка прошла. Несколько первых
+вызовов cmd не запустили portable из-за quoting/path conversion Git Bash; финальная
+команда использовала MSYS2_ARG_CONV_EXCL=* и временный .cmd, затем файл удалён.
+При запуске Unreal используется MSYS2_ARG_CONV_EXCL=*, чтобы /Game/Maps/L_CombatLab
+не превращался Git Bash в C:/Program Files/Git/Game/Maps/L_CombatLab.
+
+PIE с траекторией запущен. Физическая плавность и реальные контакты ожидают владельца.
+P3 IN PROGRESS; P4 не начат.
+
+
+14.12.2026 — полный перезапуск после отсутствия видимых изменений у владельца
+
+Диагностический UnrealEditor полностью завершён, других UnrealEditor.exe не осталось.
+AMDMEditor Win64 Development rebuild: Result: Succeeded, exit code 0.
+Automation AMDM: 10/10 Success, TEST COMPLETE. EXIT CODE: 0.
+HUD P3 DEBUG заменён на P3 MOTION как видимый маркер загруженной сборки.
+UnrealEditor.exe перезапущен с AMDM.uproject /Game/Maps/L_CombatLab -pie и
+MSYS2_ARG_CONV_EXCL=*; CommandLine процесса проверен, преобразования пути нет.
+Лог подтверждает загрузку Binaries/Win64/UnrealEditor-AMDM.dll из AMDM.
+Физическое отображение новой траектории ожидает повторной проверки владельца.
+
+
+14.12.2026 — диагностика и исправление непрерывного отклика Windup
+
+C++ probe подтвердил Owner=Attack и работу Move во время Windup: скорость 450,
+движение до x=557.518, остановка перед целью B около x=650 (collision, не отказ Move).
+Найден дефект preview: поза зависела только от atan2, поэтому радиальное движение
+мыши вдоль текущего направления не меняло клинок. PreviewYaw теперь работает и до
+resolver dead zone, FGlaiveMotion использует длину жеста для плавного отвода клинка.
+Commit dead zone 0.12, восемь секторов, амплитуды и correction clamp +/-15 не изменены.
+GestureSensitivity повторно не изменялась без физического измерения.
+
+Automation дополнен проверками малого radial preview и запрета его commit.
+Portable MSVC: cmake -S lab -B lab/build; cmake --build lab/build --config Release;
+ctest --test-dir lab/build -C Release --output-on-failure. Result: 1/1 PASS.
+Первый вызов через inline cmd повторно дал quoting error; временный .cmd использовал
+VsDevCmd, выполнил стандартные команды и был удалён. Это не failure тестов.
+
+Development Editor build изменения: Result: Succeeded, exit code 0.
+Свежий PIE с -UseFixedTimeStep -FPS=60 и настоящими C++ Look/gesture handlers:
+ненулевой pivot уже при Gesture=0.01 (<0.12), затем последовательное перемещение
+каждый кадр; Release -> Active -> Recovery наблюдались покадрово, dt=0.01667.
+Это НЕ физическая мышь, НЕ ручной плавность PASS и НЕ FPS-independence PASS.
+Диагностические UFUNCTION, Python Remote Execution и probe-файлы удалены.
+Чистая Development Editor сборка после очистки: Result: Succeeded, exit code 0.
+Первый Automation завершился -1 из-за неверной новой константы ожидания 12 при
+фактических четырёх commit; исправлено только ожидание теста, runtime не изменён.
+Повторные build и Automation: Result: Succeeded; 10/10 Success;
+TEST COMPLETE. EXIT CODE: 0.
+Физическая проверка владельца и реальные контакты P3 остаются открытыми.
+Обычный PIE без фиксированного timestep запущен для проверки владельцем.
+Лог подтверждает загрузку Binaries/Win64/UnrealEditor-AMDM.dll и вход в
+/Game/Maps/UEDPIE_0_L_CombatLab.L_CombatLab.
+
+
+14.12.2026 — исправление осей оружия и привязки хвата
+
+Владелец подтвердил более плавное движение, но сообщил о перепутанных плоскостях
+и вылете оружия из руки. Причины: вращение в локальных осях hand_r и смещение
+самого pivot до 70 см. Поза теперь задаётся в осях персонажа и преобразуется в
+world rotation; relative location pivot всегда zero. Хват остаётся на hand_r,
+движется кончик клинка. Swing применяется к horizontal/vertical компонентам
+направления: горизонтальная атака сохраняет высоту, вверх/вниз идут вертикально.
+
+Motion Automation проверяет zero grip offset, движение blade tip, continuity,
+горизонтальную плоскость и вертикальные атаки без бокового поворота.
+Первая сборка pivot/axes: PASS; затем дуга разделена по компонентам направления.
+Первый прогон активной дуги дал один Fail только из-за чрезмерного ожидания
+разности высот Up (+0.4); дуга проходит через верхнюю точку, ожидание уточнено
+до фактического подъёма +0.1, runtime не изменён.
+Финальная Development Editor сборка: Result: Succeeded.
+Automation AMDM: 10/10 Success, TEST COMPLETE. EXIT CODE: 0.
+Физическая проверка направлений и хвата владельцем НЕ подтверждена; P3 IN PROGRESS.

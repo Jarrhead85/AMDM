@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "catalog_version": "0.8.0",
+  "checked_public_pages": "2026-12-03",
+  "engine_candidate": "5.8.x stable",
+  "engine_locked": false,
+  "approved_dependencies": [],
+  "acquired_assets": [],
+  "note": "No dependencies installed, no assets acquired, no build tested."
+}
