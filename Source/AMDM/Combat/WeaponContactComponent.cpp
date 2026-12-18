@@ -6,9 +6,14 @@
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 
+namespace
+{
+    constexpr ECollisionChannel WeaponCollisionChannel = ECC_GameTraceChannel1;
+}
+
 UWeaponContactComponent::UWeaponContactComponent()
 {
-    PrimaryComponentTick.bCanEverTick = true;
+    PrimaryComponentTick.bCanEverTick = false;
 }
 
 void UWeaponContactComponent::BeginPlay()
@@ -37,6 +42,8 @@ void UWeaponContactComponent::BeginAttack()
         ++CurrentAttackId;
     }
     UniqueTargets.Reset();
+    WindowSweepSteps = 0;
+    WindowHits = 0;
     bHasPreviousSample = false;
 }
 
@@ -57,58 +64,28 @@ void UWeaponContactComponent::HandlePhaseChanged(ECombatAttackPhase Phase)
     {
         BeginAttack();
     }
-    else if (Phase != ECombatAttackPhase::Active)
+    else if (Phase == ECombatAttackPhase::Active)
     {
-        bHasPreviousSample = false;
+        UE_LOG(LogAMDMCombat, Log, TEXT("Active window opened: AttackId=%u Blade=%s"), CurrentAttackId,
+            Blade ? *Blade->GetComponentLocation().ToString() : TEXT("none"));
     }
-}
-
-void UWeaponContactComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-    Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-    if (!Blade || !CombatState || !CombatState->CanApplyDamage())
+    else
     {
-        bHasPreviousSample = false;
-        return;
-    }
-
-    const FVector Center = Blade->GetComponentLocation();
-    const FQuat Rotation = Blade->GetComponentQuat();
-    if (!bHasPreviousSample)
-    {
-        PreviousCenter = Center;
-        PreviousRotation = Rotation;
-        bHasPreviousSample = true;
-    }
-
-    const double Distance = FVector::Distance(PreviousCenter, Center);
-    const int32 Steps = FMath::Clamp(FMath::CeilToInt(Distance / 10.0), 1, 64);
-    if (!Blade->GetStaticMesh())
-    {
-        return;
-    }
-    const FVector HalfExtent = Blade->GetStaticMesh()->GetBounds().BoxExtent * Blade->GetComponentScale();
-    for (int32 Step = 1; Step <= Steps; ++Step)
-    {
-        const float Alpha = static_cast<float>(Step) / Steps;
-        const FVector Start = FMath::Lerp(PreviousCenter, Center, static_cast<float>(Step - 1) / Steps);
-        const FVector End = FMath::Lerp(PreviousCenter, Center, Alpha);
-        const FQuat SampleRotation = FQuat::Slerp(PreviousRotation, Rotation, Alpha);
-        TraceSegment(Start, End, HalfExtent, SampleRotation);
-        if (!CombatState->CanApplyDamage())
+        if (Phase == ECombatAttackPhase::Recovery)
         {
-            break;
+            UE_LOG(LogAMDMCombat, Log, TEXT("Contact window closed: AttackId=%u SweepSteps=%d Hits=%d Targets=%d"),
+                CurrentAttackId, WindowSweepSteps, WindowHits, UniqueTargets.Num());
         }
+        bHasPreviousSample = false;
     }
-    PreviousCenter = Center;
-    PreviousRotation = Rotation;
 }
 
-void UWeaponContactComponent::TraceSegment(const FVector& Start, const FVector& End, const FVector& HalfExtent, const FQuat& Rotation)
+void UWeaponContactComponent::AppendSegmentHits(const FVector& Start, const FVector& End, const FVector& HalfExtent,
+    const FQuat& Rotation, double TimeOffset, double TimeScale, TArray<FWeaponHit>& Events) const
 {
     UWorld* World = GetWorld();
     AActor* Owner = GetOwner();
-    if (!World || !Owner || !CombatState || !CombatState->CanApplyDamage() || HalfExtent.GetMin() <= 0.0)
+    if (!World || !Owner || HalfExtent.GetMin() <= 0.0)
     {
         return;
     }
@@ -116,31 +93,135 @@ void UWeaponContactComponent::TraceSegment(const FVector& Start, const FVector& 
     TArray<FHitResult> Hits;
     FCollisionQueryParams Params(SCENE_QUERY_STAT(AMDMWeaponSweep), false, Owner);
     FCollisionResponseParams ResponseParams;
-    World->SweepMultiByChannel(Hits, Start, End, Rotation, ECC_Visibility,
+    World->SweepMultiByChannel(Hits, Start, End, Rotation, WeaponCollisionChannel,
         FCollisionShape::MakeBox(HalfExtent), Params, ResponseParams);
-    Hits.Sort([](const FHitResult& A, const FHitResult& B) { return A.Time < B.Time; });
-
     for (const FHitResult& Hit : Hits)
     {
-        AActor* HitActor = Hit.GetActor();
-        if (!Hit.bBlockingHit || !HitActor || HitActor == Owner)
+        if (!Hit.bBlockingHit || !Hit.GetActor() || Hit.GetActor() == Owner)
         {
             continue;
         }
+        FWeaponHit& Event = Events.AddDefaulted_GetRef();
+        Event.Hit = Hit;
+        Event.Order = TimeOffset + static_cast<double>(Hit.Time) * TimeScale;
+    }
+}
+
+bool UWeaponContactComponent::ProcessEvents(TArray<FWeaponHit>& Events, ECombatContactMode Mode)
+{
+    Events.Sort([](const FWeaponHit& A, const FWeaponHit& B) { return A.Order < B.Order; });
+    for (const FWeaponHit& Event : Events)
+    {
+        AActor* HitActor = Event.Hit.GetActor();
         if (HitActor->ActorHasTag(TEXT("CombatTarget")))
         {
-            if (!UniqueTargets.Contains(HitActor))
+            if (Mode == ECombatContactMode::Full && !UniqueTargets.Contains(HitActor))
             {
                 UniqueTargets.Add(HitActor);
                 UE_LOG(LogAMDMCombat, Log, TEXT("Contact: AttackId=%u TargetId=%s Time=%.4f"),
-                    CurrentAttackId, *HitActor->GetName(), Hit.Time);
+                    CurrentAttackId, *HitActor->GetName(), Event.Hit.Time);
             }
             continue;
         }
 
         UE_LOG(LogAMDMCombat, Log, TEXT("Obstacle: AttackId=%u Actor=%s Time=%.4f"),
-            CurrentAttackId, *HitActor->GetName(), Hit.Time);
-        CombatState->Obstacle();
-        break;
+            CurrentAttackId, *HitActor->GetName(), Event.Hit.Time);
+        if (CombatState->Obstacle())
+        {
+            bHasPreviousSample = false;
+            return true;
+        }
     }
+    return false;
+}
+
+void UWeaponContactComponent::TraceSegment(const FVector& Start, const FVector& End, const FVector& HalfExtent, const FQuat& Rotation)
+{
+    if (!CombatState)
+    {
+        return;
+    }
+    const ECombatContactMode Mode = CombatState->CanApplyDamage()
+        ? ECombatContactMode::Full
+        : (CombatState->Phase() == ECombatAttackPhase::Release ? ECombatContactMode::ObstacleOnly : ECombatContactMode::None);
+    if (Mode == ECombatContactMode::None)
+    {
+        return;
+    }
+    TArray<FWeaponHit> Events;
+    AppendSegmentHits(Start, End, HalfExtent, Rotation, 0.0, 1.0, Events);
+    ProcessEvents(Events, Mode);
+}
+
+void UWeaponContactComponent::ProcessWeaponMotion(float StepSeconds, ECombatContactMode Mode)
+{
+    if (Mode == ECombatContactMode::None || !Blade || !CombatState)
+    {
+        bHasPreviousSample = false;
+        return;
+    }
+    if (!Blade->GetStaticMesh())
+    {
+        bHasPreviousSample = false;
+        return;
+    }
+
+    const FTransform Current = Blade->GetComponentTransform();
+    if (WindowSweepSteps < 3)
+    {
+        UE_LOG(LogAMDMCombat, Log, TEXT("Sweep sample: AttackId=%u Current=%s Previous=%s"),
+            CurrentAttackId, *Current.GetLocation().ToString(), *PreviousBladeTransform.GetLocation().ToString());
+    }
+    if (!bHasPreviousSample)
+    {
+        PreviousBladeTransform = Current;
+        bHasPreviousSample = true;
+        return;
+    }
+
+    const FVector HalfExtent = Blade->GetStaticMesh()->GetBounds().BoxExtent * Blade->GetComponentScale();
+    const FVector ContactPoints[] =
+    {
+        FVector::ZeroVector,
+        FVector(0.0, 0.0, HalfExtent.Z),
+        FVector(0.0, 0.0, -HalfExtent.Z)
+    };
+    double MaxPointDistance = 0.0;
+    for (const FVector& Point : ContactPoints)
+    {
+        MaxPointDistance = FMath::Max(MaxPointDistance,
+            FVector::Distance(PreviousBladeTransform.TransformPosition(Point), Current.TransformPosition(Point)));
+    }
+    const double AngularDegrees = FMath::RadiansToDegrees(
+        PreviousBladeTransform.GetRotation().AngularDistance(Current.GetRotation()));
+    const int32 Steps = FMath::Max(1, FMath::CeilToInt(FMath::Max(MaxPointDistance / 5.0, AngularDegrees / 5.0)));
+
+    TArray<FWeaponHit> Events;
+    for (int32 Step = 1; Step <= Steps; ++Step)
+    {
+        const float Alpha0 = static_cast<float>(Step - 1) / Steps;
+        const float Alpha1 = static_cast<float>(Step) / Steps;
+        const FQuat Rotation = FQuat::Slerp(PreviousBladeTransform.GetRotation(), Current.GetRotation(), Alpha1).GetNormalized();
+        const FVector Center = FMath::Lerp(PreviousBladeTransform.GetLocation(), Current.GetLocation(), Alpha1);
+        const FTransform Sample(Rotation, Center, Current.GetScale3D());
+        for (const FVector& Point : ContactPoints)
+        {
+            const FVector Start = FTransform(
+                FQuat::Slerp(PreviousBladeTransform.GetRotation(), Current.GetRotation(), Alpha0).GetNormalized(),
+                FMath::Lerp(PreviousBladeTransform.GetLocation(), Current.GetLocation(), Alpha0),
+                Current.GetScale3D()).TransformPosition(Point);
+            const FVector End = Sample.TransformPosition(Point);
+            AppendSegmentHits(Start, End, HalfExtent, Rotation, static_cast<double>(Step - 1) / Steps,
+                1.0 / Steps, Events);
+        }
+    }
+
+    WindowSweepSteps += Steps;
+    WindowHits += Events.Num();
+    if (ProcessEvents(Events, Mode))
+    {
+        return;
+    }
+    PreviousBladeTransform = Current;
+    bHasPreviousSample = true;
 }

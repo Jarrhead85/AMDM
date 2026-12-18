@@ -2,6 +2,20 @@
 
 #include "AMDM.h"
 
+namespace
+{
+    amdm::AttackTiming TimingForAmplitude(ECombatGestureAmplitude Amplitude)
+    {
+        switch (Amplitude)
+        {
+        case ECombatGestureAmplitude::Short: return {0.10, 0.12, 0.22};
+        case ECombatGestureAmplitude::Medium: return {0.12, 0.18, 0.30};
+        case ECombatGestureAmplitude::Long: return {0.15, 0.24, 0.40};
+        default: return {0.10, 0.12, 0.22};
+        }
+    }
+}
+
 UCombatStateComponent::UCombatStateComponent()
 {
     PrimaryComponentTick.bCanEverTick = true;
@@ -15,10 +29,23 @@ void UCombatStateComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 void UCombatStateComponent::AdvanceTime(float DeltaTime)
 {
-    Machine.Advance(DeltaTime, [this](amdm::AttackPhase)
+    if (!FMath::IsFinite(DeltaTime) || DeltaTime <= 0.0f)
     {
-        BroadcastPhase();
-    });
+        return;
+    }
+
+    float Remaining = DeltaTime;
+    constexpr float MaxStep = 1.0f / 120.0f;
+    while (Remaining > 0.0f)
+    {
+        const float Step = FMath::Min(Remaining, MaxStep);
+        Remaining -= Step;
+        Machine.Advance(Step, [this](amdm::AttackPhase)
+        {
+            BroadcastPhase();
+        });
+        OnSimulationStep.Broadcast(Step);
+    }
 }
 
 bool UCombatStateComponent::BeginAttack()
@@ -37,7 +64,8 @@ bool UCombatStateComponent::BeginAttack()
 
 bool UCombatStateComponent::CommitAttack(ECombatGestureDirection Direction, ECombatGestureAmplitude Amplitude)
 {
-    if (Direction == ECombatGestureDirection::None || Amplitude == ECombatGestureAmplitude::None || !Machine.Commit())
+    if (Direction == ECombatGestureDirection::None || Amplitude == ECombatGestureAmplitude::None ||
+        !Machine.Commit(TimingForAmplitude(Amplitude)))
     {
         return false;
     }

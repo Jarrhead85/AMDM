@@ -4,9 +4,9 @@
 #include "Camera/CameraComponent.h"
 #include "Combat/CombatLabPlayerController.h"
 #include "Combat/CombatStateComponent.h"
+#include "Combat/CombatTelemetryComponent.h"
 #include "Combat/WeaponContactComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -15,7 +15,6 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
-#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "Engine/SkeletalMesh.h"
@@ -43,11 +42,11 @@ ACombatLabCharacter::ACombatLabCharacter()
         GetMesh()->SetSkeletalMesh(Mannequin.Object);
         GetMesh()->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -97.0), FRotator(0.0, -90.0, 0.0));
     }
-    static ConstructorHelpers::FObjectFinder<UAnimBlueprint> MannequinAnimation(
-        TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed"));
-    if (MannequinAnimation.Succeeded())
+    static ConstructorHelpers::FObjectFinder<UAnimBlueprint> CombatLabAnimation(
+        TEXT("/Game/Combat/Animation/ABP_CombatLab.ABP_CombatLab"));
+    if (CombatLabAnimation.Succeeded())
     {
-        GetMesh()->SetAnimInstanceClass(MannequinAnimation.Object->GeneratedClass);
+        GetMesh()->SetAnimInstanceClass(CombatLabAnimation.Object->GeneratedClass);
     }
 
     CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
@@ -64,30 +63,8 @@ ACombatLabCharacter::ACombatLabCharacter()
     CombatInput = CreateDefaultSubobject<UCombatInputComponent>(TEXT("CombatInput"));
     CombatState = CreateDefaultSubobject<UCombatStateComponent>(TEXT("CombatState"));
     WeaponContacts = CreateDefaultSubobject<UWeaponContactComponent>(TEXT("WeaponContacts"));
-
-    DebugGlaivePivot = CreateDefaultSubobject<USceneComponent>(TEXT("DebugGlaivePivot"));
-    DebugGlaivePivot->SetupAttachment(GetMesh(), TEXT("hand_r"));
-    DebugGlaiveShaft = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DebugGlaiveShaft"));
-    DebugGlaiveShaft->SetupAttachment(DebugGlaivePivot);
-    DebugGlaiveShaft->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    DebugGlaiveShaft->SetRelativeLocation(FVector(0.0, 0.0, 45.0));
-    DebugGlaiveShaft->SetRelativeScale3D(FVector(0.025, 0.025, 1.35));
-    DebugGlaiveBlade = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DebugGlaiveBlade"));
-    DebugGlaiveBlade->SetupAttachment(DebugGlaivePivot);
-    DebugGlaiveBlade->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    DebugGlaiveBlade->SetRelativeLocation(FVector(0.0, 12.0, 115.0));
-    DebugGlaiveBlade->SetRelativeScale3D(FVector(0.035, 0.25, 0.42));
-
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-    if (Cylinder.Succeeded())
-    {
-        DebugGlaiveShaft->SetStaticMesh(Cylinder.Object);
-    }
-    if (Cube.Succeeded())
-    {
-        DebugGlaiveBlade->SetStaticMesh(Cube.Object);
-    }
+    GlaiveWeapon = CreateDefaultSubobject<UGlaiveWeaponComponent>(TEXT("GlaiveWeapon"));
+    CombatTelemetry = CreateDefaultSubobject<UCombatTelemetryComponent>(TEXT("CombatTelemetry"));
 
     InputMapping = CreateDefaultSubobject<UInputMappingContext>(TEXT("CombatLabMapping"));
 
@@ -128,10 +105,11 @@ ACombatLabCharacter::ACombatLabCharacter()
 void ACombatLabCharacter::BeginPlay()
 {
     Super::BeginPlay();
-    WeaponContacts->SetBlade(DebugGlaiveBlade);
     AddTickPrerequisiteComponent(CombatState);
-    WeaponContacts->AddTickPrerequisiteActor(this);
-    GlaiveMotion.Reset(FTransform::Identity);
+    WeaponContacts->AddTickPrerequisiteComponent(GlaiveWeapon);
+    CombatTelemetry->SetTrackedWeapon(GlaiveWeapon->GetPivot(), GlaiveWeapon->GetBlade());
+    CombatTelemetry->AddTickPrerequisiteActor(this);
+    CombatTelemetry->AddTickPrerequisiteComponent(WeaponContacts);
     CombatState->OnPhaseChanged.AddLambda([this](ECombatAttackPhase Phase, ECombatGestureDirection)
     {
         if (Phase == ECombatAttackPhase::Active || Phase == ECombatAttackPhase::Idle)
@@ -144,26 +122,6 @@ void ACombatLabCharacter::BeginPlay()
 void ACombatLabCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-
-    double DirectionAngle = CombatState->TrajectoryYaw();
-    if (CombatState->Phase() == ECombatAttackPhase::Windup)
-    {
-        DirectionAngle = CombatInput->PreviewYaw();
-    }
-    const FTransform GlaivePose = GlaiveMotion.Advance(CombatState->Phase(), CombatState->PhaseProgress(),
-        DirectionAngle, CombatState->Amplitude(), DeltaSeconds, CombatInput->GestureDisplacement().Length());
-    DebugGlaivePivot->SetRelativeLocation(FVector::ZeroVector);
-    DebugGlaivePivot->SetWorldRotation(GetActorTransform().TransformRotation(GlaivePose.GetRotation()).Rotator());
-    if (GEngine && GetWorld() && GetWorld()->IsGameWorld())
-    {
-        GEngine->AddOnScreenDebugMessage(1002, 0.0f, FColor::Yellow,
-            FString::Printf(TEXT("P3 MOTION | Phase: %s | Direction: %s | Amplitude: %s | Yaw: %.1f | AttackId: %u | Targets: %d | Gate: %s"),
-                *StaticEnum<ECombatAttackPhase>()->GetNameStringByValue(static_cast<int64>(CombatState->Phase())),
-                *StaticEnum<ECombatGestureDirection>()->GetNameStringByValue(static_cast<int64>(CombatState->Direction())),
-                *StaticEnum<ECombatGestureAmplitude>()->GetNameStringByValue(static_cast<int64>(CombatState->Amplitude())),
-                CombatState->TrajectoryYaw(), WeaponContacts->AttackId(), WeaponContacts->ContactCount(),
-                CombatState->CanApplyDamage() ? TEXT("Active only") : TEXT("Closed")));
-    }
 
     if (!bTargetAccompaniment || CombatInput->IsMenuOpen())
     {
@@ -227,12 +185,15 @@ void ACombatLabCharacter::Move(const FInputActionValue& Value)
 void ACombatLabCharacter::Look(const FInputActionValue& Value)
 {
     const FVector2D Delta = Value.Get<FVector2D>();
+    const bool bRoutedToWeapon = CombatInput->Owner() == ECombatInputContext::Attack;
+    CombatTelemetry->RecordMouseDelta(Delta, bRoutedToWeapon);
+
     if (CombatInput->IsCameraInputAllowed())
     {
         AddControllerYawInput(Delta.X);
         AddControllerPitchInput(Delta.Y);
     }
-    else if (CombatInput->Owner() == ECombatInputContext::Attack)
+    else if (bRoutedToWeapon)
     {
         if (CombatState->Phase() == ECombatAttackPhase::Release)
         {
@@ -247,6 +208,10 @@ void ACombatLabCharacter::Look(const FInputActionValue& Value)
 
 void ACombatLabCharacter::BeginGesture()
 {
+    if (CombatInput->IsMenuOpen())
+    {
+        return;
+    }
     if (CombatState->BeginAttack() && !CombatInput->BeginAttack())
     {
         CombatState->CancelAttack();
@@ -275,7 +240,6 @@ void ACombatLabCharacter::ToggleMenu()
 {
     if (ACombatLabPlayerController* PlayerController = Cast<ACombatLabPlayerController>(GetController()))
     {
-        CombatState->InterruptPreparation();
         PlayerController->SetMenuOpen(!CombatInput->IsMenuOpen());
     }
 }

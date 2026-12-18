@@ -46,6 +46,15 @@ bool FCombatCancellationTest::RunTest(const FString& Parameters)
     Input->HandleFocusLoss();
     TestFalse(TEXT("Focus loss clears gesture"), Input->ReleaseAttack());
     TestEqual(TEXT("No attack after focus"), Input->CommitCount(), 0);
+
+    Input->BeginAttack();
+    Input->AddGestureDelta(FVector2D(0.5, 0.0));
+    TestTrue(TEXT("Gesture commits before menu"), Input->ReleaseAttack());
+    Input->OpenMenu();
+    Input->CloseMenu();
+    TestFalse(TEXT("Committed gesture cannot fire again after menu"), Input->ReleaseAttack());
+    TestEqual(TEXT("Commit count stays one after menu"), Input->CommitCount(), 1);
+    TestEqual(TEXT("Menu close returns to camera"), Input->Owner(), ECombatInputContext::Camera);
     return true;
 }
 
@@ -72,8 +81,11 @@ bool FCombatDirectionsTest::RunTest(const FString& Parameters)
     }
     Input->BeginAttack();
     Input->AddGestureDelta(FVector2D(0.02, 0.01));
+    const double SmallPreviewLength = FMath::Sqrt(0.02 * 0.02 + 0.01 * 0.01);
+    const double ExpectedSmallPreview = FMath::RadiansToDegrees(FMath::Atan2(0.01, 0.02)) *
+        (SmallPreviewLength / (SmallPreviewLength + 0.04));
     TestTrue(TEXT("Preview responds below the commit dead zone"),
-        FMath::IsNearlyEqual(Input->PreviewYaw(), FMath::RadiansToDegrees(FMath::Atan2(0.01, 0.02)), 1.e-9));
+        FMath::IsNearlyEqual(Input->PreviewYaw(), ExpectedSmallPreview, 1.e-9));
     TestFalse(TEXT("Small preview does not commit"), Input->ReleaseAttack());
     TestEqual(TEXT("Small preview leaves commit count unchanged"), Input->CommitCount(), 4);
     Input->BeginAttack();
@@ -114,8 +126,16 @@ bool FCombatEightDirectionsTest::RunTest(const FString& Parameters)
     Input->AddGestureDelta(FVector2D(0.5, 0.0));
     TestEqual(TEXT("Preview starts at exact gesture angle"), Input->PreviewYaw(), 0.0);
     Input->AddGestureDelta(FVector2D(0.0, 0.1));
-    TestTrue(TEXT("Preview is continuous between sectors"), FMath::IsNearlyEqual(Input->PreviewYaw(), FMath::RadiansToDegrees(FMath::Atan2(0.1, 0.5)), 1.e-9));
+    const double PreviewLength = FMath::Sqrt(0.5 * 0.5 + 0.1 * 0.1);
+    const double ExpectedPreview = FMath::RadiansToDegrees(FMath::Atan2(0.1, 0.5)) * (PreviewLength / (PreviewLength + 0.04));
+    TestTrue(TEXT("Preview is continuous between sectors"), FMath::IsNearlyEqual(Input->PreviewYaw(), ExpectedPreview, 1.e-9));
     TestEqual(TEXT("Continuous preview keeps committed sector resolution"), Input->PreviewDirection(), ECombatGestureDirection::Right);
+    Input->CancelPreparation();
+
+    Input->BeginAttack();
+    Input->AddGestureDelta(FVector2D(1.e-8, -1.e-8));
+    TestTrue(TEXT("Preview converges to neutral orientation at zero displacement"), FMath::Abs(Input->PreviewYaw()) < 0.001);
+    TestFalse(TEXT("Near-zero preview cannot commit"), Input->ReleaseAttack());
     Input->CancelPreparation();
 
     const TPair<double, ECombatGestureAmplitude> Amplitudes[] =

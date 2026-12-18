@@ -8,6 +8,7 @@
 ACombatLabPlayerController::ACombatLabPlayerController()
 {
     SetTickableWhenPaused(true);
+    bShouldPerformFullTickWhenPaused = true;
 }
 
 void ACombatLabPlayerController::BeginPlay()
@@ -25,14 +26,29 @@ void ACombatLabPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReaso
 
 void ACombatLabPlayerController::SetMenuOpen(bool bOpen)
 {
+    if (bOpen && GetPawn())
+    {
+        if (UCombatStateComponent* State = GetPawn()->FindComponentByClass<UCombatStateComponent>())
+        {
+            State->InterruptPreparation();
+        }
+    }
     if (UCombatInputComponent* Input = GetCombatInput())
     {
         bOpen ? Input->OpenMenu() : Input->CloseMenu();
     }
     SetPause(bOpen);
     bShowMouseCursor = bOpen;
-    if (!bOpen)
+    if (bOpen)
     {
+        FInputModeGameAndUI InputMode;
+        InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+        InputMode.SetHideCursorDuringCapture(false);
+        SetInputMode(InputMode);
+    }
+    else
+    {
+        FlushPressedKeys();
         FInputModeGameOnly InputMode;
         SetInputMode(InputMode);
     }

@@ -3,8 +3,12 @@
 #include "Combat/CombatStateComponent.h"
 #include "Combat/GlaiveMotion.h"
 #include "Combat/WeaponContactComponent.h"
+#include "Combat/CombatLabCharacter.h"
+#include "Combat/GlaiveWeaponComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -32,7 +36,7 @@ bool FGlaiveMotionContinuityTest::RunTest(const FString& Parameters)
             const FTransform Current = Motion.Advance(ECombatAttackPhase::Active, Step / 60.0, Yaw,
                 ECombatGestureAmplitude::Long, 1.0 / 60.0);
             TestFalse(TEXT("Trajectory has finite transforms"), Current.ContainsNaN());
-            TestTrue(TEXT("Grip remains attached to the hand socket"), Current.GetLocation().IsNearlyZero());
+            TestTrue(TEXT("Grip remains in the reachable local workspace"), Current.GetLocation().Size() > 20.0 && Current.GetLocation().Size() < 180.0);
             TestTrue(TEXT("Blade tip keeps moving during active"),
                 !Previous.TransformPosition(BladeTip).Equals(Current.TransformPosition(BladeTip), 0.001));
             TestTrue(TEXT("Adjacent samples are continuous"),
@@ -64,10 +68,18 @@ bool FGlaiveMotionContinuityTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("A small radial gesture turns the blade before the commit dead zone"),
         SmallPullback > FMath::DegreesToRadians(0.1));
     TestTrue(TEXT("Radial blade motion is continuous with gesture length"), LargerPullback > SmallPullback);
-    TestTrue(TEXT("Zero-length windup remains at rest"), Rest.Equals(FTransform(FRotator(55.0, 45.0, 0.0)), 0.001));
-    TestTrue(TEXT("Windup never moves the grip away from the hand"),
-        Rest.GetLocation().IsNearlyZero() && SmallRadialGesture.GetLocation().IsNearlyZero() &&
-        LargerRadialGesture.GetLocation().IsNearlyZero());
+    const FTransform MediumRadialGesture = WindupPose(0.0, 0.45);
+    const FTransform HighRadialGesture = WindupPose(0.0, 0.9);
+    const FTransform LongerRadialGesture = WindupPose(0.0, 1.8);
+    TestTrue(TEXT("Windup does not saturate at the old medium threshold"),
+        MediumRadialGesture.GetRotation().AngularDistance(HighRadialGesture.GetRotation()) > FMath::DegreesToRadians(0.1));
+    TestTrue(TEXT("Windup retains radial response at long lengths"),
+        HighRadialGesture.GetRotation().AngularDistance(LongerRadialGesture.GetRotation()) > FMath::DegreesToRadians(0.1));
+    TestTrue(TEXT("Zero-length windup remains at rest"), Rest.Equals(FTransform(FGlaiveMotion::BaseGripRotation(), FGlaiveMotion::BaseGripLocation()), 0.001));
+    TestTrue(TEXT("Windup keeps the grip in the reachable local workspace"),
+        Rest.GetLocation().Size() > 20.0 && Rest.GetLocation().Size() < 180.0 &&
+        SmallRadialGesture.GetLocation().Size() > 20.0 && SmallRadialGesture.GetLocation().Size() < 180.0 &&
+        LargerRadialGesture.GetLocation().Size() > 20.0 && LargerRadialGesture.GetLocation().Size() < 180.0);
 
     const FVector RestDirection = Rest.GetRotation().GetAxisZ();
     const FVector RightDirection = WindupPose(0.0, 0.0).GetRotation().GetAxisZ();
@@ -103,11 +115,60 @@ bool FGlaiveMotionContinuityTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Up attack does not turn sideways"),
         FMath::IsNearlyZero(UpStart.Y) && FMath::IsNearlyZero(UpEnd.Y));
 
+    double PreviousArcDegrees = 0.0;
+    for (const ECombatGestureAmplitude Amplitude : {ECombatGestureAmplitude::Short,
+        ECombatGestureAmplitude::Medium, ECombatGestureAmplitude::Long})
+    {
+        FGlaiveMotion Motion;
+        Motion.Reset(FTransform::Identity);
+        const FTransform Start = Motion.Advance(ECombatAttackPhase::Release, 1.0, 0.0,
+            Amplitude, 1.0 / 60.0);
+        const FTransform End = Motion.Advance(ECombatAttackPhase::Active, 1.0, 0.0,
+            Amplitude, 1.0 / 60.0);
+        const double ArcDegrees = FMath::RadiansToDegrees(Start.GetRotation().AngularDistance(End.GetRotation()));
+        TestTrue(TEXT("Amplitudes produce increasing physical swing arcs"), ArcDegrees > PreviousArcDegrees + 10.0);
+        PreviousArcDegrees = ArcDegrees;
+    }
+
     UCombatStateComponent* State = NewObject<UCombatStateComponent>();
     State->BeginAttack();
-    State->CommitAttack(ECombatGestureDirection::Right);
+    State->CommitAttack(ECombatGestureDirection::Right, ECombatGestureAmplitude::Medium);
     State->AdvanceTime(0.06f);
     TestTrue(TEXT("Motion uses actual phase elapsed time"), FMath::IsNearlyEqual(State->PhaseProgress(), 0.5, 1.e-5));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatAmplitudeTimingsTest, "AMDM.P2.Combat.AmplitudePhaseDurations",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatAmplitudeTimingsTest::RunTest(const FString& Parameters)
+{
+    struct FTimingSample
+    {
+        ECombatGestureAmplitude Amplitude;
+        float Release;
+        float Active;
+        float Recovery;
+    };
+    const FTimingSample Samples[] =
+    {
+        {ECombatGestureAmplitude::Short, 0.10f, 0.12f, 0.22f},
+        {ECombatGestureAmplitude::Medium, 0.12f, 0.18f, 0.30f},
+        {ECombatGestureAmplitude::Long, 0.15f, 0.24f, 0.40f}
+    };
+    for (const FTimingSample& Sample : Samples)
+    {
+        UCombatStateComponent* State = NewObject<UCombatStateComponent>();
+        TestTrue(TEXT("Begin amplitude attack"), State->BeginAttack());
+        TestTrue(TEXT("Commit amplitude attack"), State->CommitAttack(ECombatGestureDirection::Right, Sample.Amplitude));
+        State->AdvanceTime(Sample.Release + 0.0001f);
+        TestEqual(TEXT("Release duration is amplitude-specific"), State->Phase(), ECombatAttackPhase::Active);
+        TestTrue(TEXT("Active starts at zero progress"), State->PhaseProgress() < 0.001);
+        State->AdvanceTime(Sample.Active + 0.0001f);
+        TestEqual(TEXT("Active duration is amplitude-specific"), State->Phase(), ECombatAttackPhase::Recovery);
+        State->AdvanceTime(Sample.Recovery + 0.0001f);
+        TestEqual(TEXT("Recovery duration is amplitude-specific"), State->Phase(), ECombatAttackPhase::Idle);
+    }
     return true;
 }
 
@@ -200,7 +261,7 @@ namespace
         Box->SetBoxExtent(Extent);
         Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
         Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-        Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+        Box->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
         Box->RegisterComponent();
         Actor->SetActorLocation(Location);
         if (bTarget)
@@ -253,6 +314,97 @@ bool FCombatWallAndDedupTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("New attack resets dedup ledger"), Contacts->ContactCount(), 0);
 
     World->DestroyWorld(false);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatContactWindowsAndAngularSweepTest, "AMDM.P3.Contacts.ObstacleDamageWindowsAndAngularSweep",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatContactWindowsAndAngularSweepTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UWorld::CreateWorld(EWorldType::None, false);
+    AActor* Owner = World->SpawnActor<AActor>();
+    UCombatStateComponent* State = NewObject<UCombatStateComponent>(Owner);
+    State->RegisterComponent();
+    UWeaponContactComponent* Contacts = NewObject<UWeaponContactComponent>(Owner);
+    Contacts->RegisterComponent();
+    Contacts->BeginPlay();
+
+    AActor* Wall = SpawnContactTestBox(World, FVector(100.0, 0.0, 0.0), FVector(10.0, 100.0, 100.0), false);
+    AActor* DamageTarget = SpawnContactTestBox(World, FVector(200.0, 0.0, 0.0), FVector(20.0), true);
+    TestTrue(TEXT("Begin release"), State->BeginAttack());
+    TestTrue(TEXT("Commit release"), State->CommitAttack(ECombatGestureDirection::Right, ECombatGestureAmplitude::Long));
+    Contacts->TraceSegment(FVector::ZeroVector, FVector(300.0, 0.0, 0.0), FVector(5.0), FQuat::Identity);
+    TestEqual(TEXT("Release obstacle does not register damage target"), Contacts->ContactCount(), 0);
+    TestEqual(TEXT("Release obstacle enters recovery"), State->Phase(), ECombatAttackPhase::Recovery);
+    State->AdvanceTime(1.0f);
+
+    UStaticMeshComponent* Blade = NewObject<UStaticMeshComponent>(Owner);
+    Blade->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+    Blade->SetWorldScale3D(FVector(0.035, 0.25, 0.42));
+    Blade->RegisterComponent();
+    Contacts->SetBlade(Blade);
+    AActor* AngularTarget = SpawnContactTestBox(World, FVector(0.0, -21.0, 0.0), FVector(6.0), true);
+
+    TestTrue(TEXT("Begin angular attack"), State->BeginAttack());
+    TestTrue(TEXT("Commit angular attack"), State->CommitAttack(ECombatGestureDirection::Right, ECombatGestureAmplitude::Long));
+    State->AdvanceTime(0.151f);
+    TestEqual(TEXT("Angular test is active"), State->Phase(), ECombatAttackPhase::Active);
+    Blade->SetWorldTransform(FTransform(FRotator::ZeroRotator, FVector::ZeroVector));
+    Contacts->ProcessWeaponMotion(1.0f / 120.0f, ECombatContactMode::Full);
+    Blade->SetWorldTransform(FTransform(FRotator(0.0, 0.0, 180.0), FVector::ZeroVector));
+    Contacts->ProcessWeaponMotion(1.0f / 120.0f, ECombatContactMode::Full);
+    TestTrue(TEXT("Angular blade motion is swept"), Contacts->HitTarget(AngularTarget));
+    TestFalse(TEXT("Angular sweep does not hit damage target behind the path"), Contacts->HitTarget(DamageTarget));
+    World->DestroyWorld(false);
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCombatFramePartitionTest, "AMDM.P3.Contacts.FramePartition30_60_120",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+
+bool FCombatFramePartitionTest::RunTest(const FString& Parameters)
+{
+    FTransform ReferencePose = FTransform::Identity;
+    int32 ReferenceContacts = 0;
+    bool bHasReference = false;
+    for (const int32 FPS : {30, 60, 120})
+    {
+        UWorld* PartitionWorld = UWorld::CreateWorld(EWorldType::None, false);
+        ACombatLabCharacter* Character = PartitionWorld->SpawnActor<ACombatLabCharacter>();
+        UGlaiveWeaponComponent* Weapon = Character->GetGlaiveWeapon();
+        Weapon->BeginPlay();
+        UCombatStateComponent* State = Character->GetCombatState();
+        UWeaponContactComponent* Contacts = Character->FindComponentByClass<UWeaponContactComponent>();
+        Contacts->BeginPlay();
+        TestTrue(TEXT("Begin partition attack"), State->BeginAttack());
+        TestTrue(TEXT("Commit partition attack"), State->CommitAttack(ECombatGestureDirection::Right, ECombatGestureAmplitude::Long));
+        State->AdvanceTime(0.151f);
+        SpawnContactTestBox(PartitionWorld, Weapon->GetActualBladeTransform().GetLocation(), FVector(10.0), true);
+        for (int32 Frame = 0; Frame < FPS; ++Frame)
+        {
+            State->AdvanceTime(1.0f / FPS);
+        }
+
+        const FTransform Pose = Weapon->GetActualBladeTransform();
+        const int32 ContactCount = Contacts->ContactCount();
+        TestFalse(TEXT("Final pose is finite"), Pose.ContainsNaN());
+        if (!bHasReference)
+        {
+            ReferencePose = Pose;
+            ReferenceContacts = ContactCount;
+            TestTrue(TEXT("Reference gesture produces a contact"), ContactCount > 0);
+            bHasReference = true;
+        }
+        else
+        {
+            TestTrue(TEXT("Final position matches the 30 FPS partition"), ReferencePose.GetLocation().Equals(Pose.GetLocation(), 0.01));
+            TestTrue(TEXT("Final rotation matches the 30 FPS partition"),
+                FMath::RadiansToDegrees(ReferencePose.GetRotation().AngularDistance(Pose.GetRotation())) < 0.01);
+            TestEqual(TEXT("Contact result matches the 30 FPS partition"), ContactCount, ReferenceContacts);
+        }
+        PartitionWorld->DestroyWorld(false);
+    }
     return true;
 }
 

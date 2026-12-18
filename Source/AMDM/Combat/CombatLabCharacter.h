@@ -2,16 +2,16 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "Combat/GlaiveMotion.h"
+#include "Combat/GlaiveWeaponComponent.h"
 #include "CombatLabCharacter.generated.h"
 
 class UCameraComponent;
 class UCombatInputComponent;
 class UCombatStateComponent;
 class UWeaponContactComponent;
+class UCombatTelemetryComponent;
 class UInputAction;
 class UInputMappingContext;
-class UStaticMeshComponent;
 class USpringArmComponent;
 struct FInputActionValue;
 
@@ -28,6 +28,7 @@ public:
 
     UCombatInputComponent* GetCombatInput() const { return CombatInput; }
     UCombatStateComponent* GetCombatState() const { return CombatState; }
+    UGlaiveWeaponComponent* GetGlaiveWeapon() const { return GlaiveWeapon; }
     void ToggleTargetAccompaniment();
     void SetTargetAccompaniment(bool bEnabled);
 
@@ -55,14 +56,11 @@ private:
     UPROPERTY(VisibleAnywhere, Category="Combat")
     TObjectPtr<UWeaponContactComponent> WeaponContacts;
 
-    UPROPERTY(VisibleAnywhere, Category="Combat|Debug")
-    TObjectPtr<USceneComponent> DebugGlaivePivot;
+    UPROPERTY(VisibleAnywhere, Category="Combat")
+    TObjectPtr<UGlaiveWeaponComponent> GlaiveWeapon;
 
     UPROPERTY(VisibleAnywhere, Category="Combat|Debug")
-    TObjectPtr<UStaticMeshComponent> DebugGlaiveShaft;
-
-    UPROPERTY(VisibleAnywhere, Category="Combat|Debug")
-    TObjectPtr<UStaticMeshComponent> DebugGlaiveBlade;
+    TObjectPtr<UCombatTelemetryComponent> CombatTelemetry;
 
     UPROPERTY(VisibleAnywhere, Category="Input")
     TObjectPtr<UInputMappingContext> InputMapping;
@@ -83,6 +81,5 @@ private:
     UPROPERTY(EditDefaultsOnly, Category="Combat")
     float GestureSensitivity = 0.0025f;
 
-    FGlaiveMotion GlaiveMotion;
     bool bTargetAccompaniment = false;
 };

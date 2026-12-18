@@ -17,6 +17,7 @@ enum class ECombatAttackPhase : uint8
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FCombatPhaseChanged, ECombatAttackPhase, ECombatGestureDirection);
+DECLARE_MULTICAST_DELEGATE_OneParam(FCombatSimulationStep, float);
 
 UCLASS(ClassGroup=(AMDM), meta=(BlueprintSpawnableComponent))
 class AMDM_API UCombatStateComponent : public UActorComponent
@@ -42,6 +43,7 @@ public:
     double PhaseProgress() const { return Machine.PhaseProgress(); }
     bool CanApplyDamage() const { return Machine.Phase() == amdm::AttackPhase::Active; }
     FCombatPhaseChanged OnPhaseChanged;
+    FCombatSimulationStep OnSimulationStep;
 
 private:
     static ECombatAttackPhase ToUE(amdm::AttackPhase Phase);

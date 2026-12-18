@@ -46,8 +46,6 @@ class AMDM_API UCombatInputComponent : public UActorComponent
 public:
     UCombatInputComponent();
 
-    virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-
     bool RequestContexts(const TArray<ECombatInputContext>& Requests);
     bool ReleaseContext(ECombatInputContext Context);
     bool BeginAttack();
@@ -71,7 +69,13 @@ public:
     double PreviewYaw() const
     {
         const amdm::Vec2 Value = Gesture.Displacement();
-        return FMath::RadiansToDegrees(FMath::Atan2(Value.y, Value.x));
+        const double Length = FMath::Sqrt(Value.x * Value.x + Value.y * Value.y);
+        if (!FMath::IsFinite(Length) || Length <= 0.0)
+        {
+            return 0.0;
+        }
+        const double Response = Length / (Length + 0.04);
+        return FMath::RadiansToDegrees(FMath::Atan2(Value.y, Value.x)) * Response;
     }
     FVector2D GestureDisplacement() const { const amdm::Vec2 Value = Gesture.Displacement(); return FVector2D(Value.x, Value.y); }
     FVector2D LastInputDelta() const { return LastDelta; }

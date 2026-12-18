@@ -1,5 +1,15 @@
 #include "Combat/GlaiveMotion.h"
 
+FVector FGlaiveMotion::BaseGripLocation()
+{
+    return FVector(45.0, -20.0, 85.0);
+}
+
+FRotator FGlaiveMotion::BaseGripRotation()
+{
+    return FRotator(55.0, 45.0, 0.0);
+}
+
 namespace
 {
     FTransform MakePose(double Yaw)
@@ -7,13 +17,17 @@ namespace
         const double Radians = FMath::DegreesToRadians(Yaw);
         const double Pitch = 55.0 + 50.0 * FMath::Sin(Radians);
         const double ActorYaw = 45.0 * FMath::Cos(Radians);
-        return FTransform(FRotator(Pitch, ActorYaw, 0.0));
+        return FTransform(FRotator(Pitch, ActorYaw, 0.0), FGlaiveMotion::BaseGripLocation());
     }
 
     FTransform WindupPose(double Yaw, double GestureLength)
     {
-        const double Pullback = 25.0 * FMath::Clamp(GestureLength / 0.45, 0.0, 1.0);
-        return MakePose(Yaw - Pullback);
+        const double Pullback = 45.0 * (1.0 - FMath::Exp(-GestureLength / 0.35));
+        FTransform Pose = MakePose(Yaw - Pullback);
+        const double Radians = FMath::DegreesToRadians(Yaw);
+        Pose.SetLocation(FGlaiveMotion::BaseGripLocation() - FVector(0.08 * Pullback * FMath::Cos(Radians),
+            0.08 * Pullback * FMath::Sin(Radians), 0.0));
+        return Pose;
     }
 
     FTransform AttackPose(double Yaw, double Swing)
@@ -23,17 +37,29 @@ namespace
         const double Vertical = FMath::Sin(Radians);
         const double Pitch = 55.0 + (50.0 + Swing) * Vertical;
         const double ActorYaw = (45.0 + Swing) * Horizontal;
-        return FTransform(FRotator(Pitch, ActorYaw, 0.0));
+        const FVector GripOffset(0.08 * Swing * Horizontal, 0.08 * Swing * Vertical, 0.0);
+        return FTransform(FRotator(Pitch, ActorYaw, 0.0), FGlaiveMotion::BaseGripLocation() + GripOffset);
     }
 
-    FTransform ReadyPose(double Yaw, ECombatGestureAmplitude)
+    double SwingHalfArc(ECombatGestureAmplitude Amplitude)
     {
-        return AttackPose(Yaw, -65.0);
+        switch (Amplitude)
+        {
+        case ECombatGestureAmplitude::Short: return 40.0;
+        case ECombatGestureAmplitude::Medium: return 65.0;
+        case ECombatGestureAmplitude::Long: return 90.0;
+        default: return 40.0;
+        }
     }
 
-    FTransform FollowThroughPose(double Yaw, ECombatGestureAmplitude)
+    FTransform ReadyPose(double Yaw, ECombatGestureAmplitude Amplitude)
     {
-        return AttackPose(Yaw, 65.0);
+        return AttackPose(Yaw, -SwingHalfArc(Amplitude));
+    }
+
+    FTransform FollowThroughPose(double Yaw, ECombatGestureAmplitude Amplitude)
+    {
+        return AttackPose(Yaw, SwingHalfArc(Amplitude));
     }
 
     FTransform BlendPose(const FTransform& From, const FTransform& To, double Alpha)

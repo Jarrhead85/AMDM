@@ -10,6 +10,13 @@ public class AMDM : ModuleRules
         {
             "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput"
         });
+        if (Target.bBuildEditor)
+        {
+            PrivateDependencyModuleNames.AddRange(new string[]
+            {
+                "UnrealEd", "AnimGraph", "BlueprintGraph"
+            });
+        }
         PublicIncludePaths.Add(ModuleDirectory);
         PublicIncludePaths.Add(Path.GetFullPath(Path.Combine(ModuleDirectory, "../../lab/include")));
     }

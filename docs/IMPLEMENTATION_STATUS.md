@@ -1,63 +1,80 @@
-# Состояние реализации — v0.9
+# Состояние реализации — v0.9 / стабилизация P3
 
-Последняя проверка: 14.12.2026. Утверждённые решения D01–D25 не изменялись; сторонние runtime-зависимости и RPG frameworks не добавлялись. Текущий этап — P3 с одним клинком, до полной приёмки P4 не начинать.
+Последняя проверка: 18.12.2026. Решения D01–D25 не изменялись. Новые плагины, RPG frameworks, runtime-зависимости, сеть и API наружу не добавлялись. P4 и последующие этапы не начинались.
 
 ## Фактическое состояние
 
 | Область | Состояние | Подтверждение |
 |---|---|---|
-| Portable core | `GestureAccumulator`, `InputArbiter`, `AttackMachine`, `GiftBalance` | Observer переходов сохраняет все фазы при большом `dt` |
-| Portable build/test на Windows/MSVC | **PASS** | CMake/CTest: 1/1 тест |
-| UE5 | **INSTALLED / VERIFIED** | UE `5.8.4`, changelist `58902052`, `C:\Program Files\Epic Games\UE_5.8` |
-| UE-проект / `L_CombatLab` | **CREATED** | Один runtime-модуль, Manny, Enhanced Input; бинарная карта сохранена Editor API |
-| Development Editor build | **PASS** | `AMDMEditor Win64 Development`, успешное завершение UnrealBuildTool |
-| UE Automation | **PASS: 10/10** | P0 3/3, P1 3/3, P2 2/2, P3 2/2; `TEST COMPLETE. EXIT CODE: 0` |
-| P0 | **PASS** | Владелец подтвердил движение, камеру, четыре жеста, Q, Escape/menu и focus loss |
-| P1 | **PASS** | Владелец подтвердил фазы и proxy-глефу |
-| P2 | **IMPLEMENTED / AUTOMATION PASS** | 8 направлений, 3 амплитуды, коррекция ±15° в Release; физический плейтест P2 отдельно не подтверждён |
-| P3, один клинок | **IN PROGRESS** | Sweep, порядок контактов, стена и дедупликация реализованы; Automation PASS, реальные контакты ожидают PIE владельца |
-| P3, два клинка и мебель | **NOT STARTED** | Не входят в текущую одноклинковую проверку |
-| P4–P9 | **NOT STARTED** | Переход только после ворот P3 |
+| Portable core | **PASS** | CMake/MSVC Release: 1/1 тест |
+| UE | **VERIFIED** | UE 5.8.4, changelist `58902052`, `C:\Program Files\Epic Games\UE_5.8` |
+| Чистая сборка `AMDMEditor` | **PASS** | `-clean` и последующая полная сборка `Win64 Development`, `Result: Succeeded` |
+| UE Automation | **PASS: 14/14** | `TEST COMPLETE. EXIT CODE: 0` |
+| P0 / P1 | **PASS** | Сохранены прежние ручные подтверждения владельца |
+| P2 | **IMPLEMENTED / AUTOMATION PASS** | 8 секторов, 3 амплитуды, коррекция ±15°, непрерывный preview; отдельный ручной P2 не подтверждён |
+| P3, один клинок | **FUNCTIONAL VERIFIED** | B даёт `Contact`, C даёт `Obstacle` и `Targets=0`; дедупликация и угловой sweep проверены |
+| P3, два клинка и мебель | **NOT STARTED** | Ворота T08 для этих случаев остаются открытыми |
+| P4–P9 | **NOT STARTED** | Не начинать до полной приёмки P3 |
 
-PASS portable и UE Automation не заменяют PIE. Независимость реального боя от FPS не заявляется. Урона и HP пока нет: `CanApplyDamage()` открывает только окно контактов в Active, результат контакта записывается в ledger и лог.
+DGS не изменялась. Урона, HP, XP и новых игровых систем не добавлено. `CanApplyDamage()` по-прежнему открывает только лабораторное окно контактов в `Active`; это не система нанесения урона.
 
-## Среда и репозиторий
+## Среда
 
-- Windows: `10.0.26300.9974`; Ryzen 5 PRO 5675U, 15.4 ГиБ RAM, интегрированная Radeon Graphics.
-- Visual Studio Community 2026: `18.9.2`; MSVC `19.51.36256` (toolset `14.51.36231`); Windows SDK `10.0.26100.0`.
-- UBT предупреждает, что MSVC `14.51.36256` новее preferred `14.50.35717`; сборка завершилась успешно.
-- CMake/CTest: `4.5.1`; Git `2.56.0.windows.4`; Git LFS `3.8.1`.
-- Репозиторий инициализирован локально, LFS настроен для `.uasset`/`.umap`. Коммитов и push не было; все исходные файлы остаются untracked до явно запрошенного коммита.
-- `.gitignore` исключает `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/` и build-артефакты.
-- Использованы только ресурсы установленного Third Person template Epic. Input Actions/Mapping Context создаются C++.
+- Windows `10.0.26300.10251`; Ryzen 5 PRO 5675U, 15.4 ГиБ RAM, интегрированная Radeon Graphics.
+- Visual Studio Community 2026 `18.9.2`; MSVC `19.51.36256` (toolset `14.51.36231`); Windows SDK `10.0.26100.0`.
+- UBT предупреждает, что MSVC новее preferred `14.50.35717`; сборка завершается успешно.
+- CMake/CTest `4.5.1`; Git `2.56.0.windows.4`; Git LFS `3.8.1`.
+- `Content/Combat/Animation/ABP_CombatLab.uasset` создан Editor API и хранится через Git LFS. Промежуточные файлы, `Binaries`, `Intermediate`, `Saved` и DDC не коммитятся.
 
-## Реализация P0–P2
+## Изменения по этапам
 
-- `Source/AMDM/Input/CombatInputComponent.h/.cpp` — адаптер portable ввода: удержание/фиксация/отмена, приоритет Menu > Magic > Guard/Attack > Camera, сброс меню/focus loss, 8 секторов и 3 амплитуды.
-- `Source/AMDM/Combat/CombatLabCharacter.h/.cpp` — WASD, близкая камера, Manny, Enhanced Input, Tab; mouse delta не умножается повторно на `dt`. Одноклинковая proxy-глефа на `hand_r`, поворот по направлению.
-- `Source/AMDM/Combat/CombatLabPlayerController.h/.cpp` — Escape/pause и обработка потери фокуса.
-- `Source/AMDM/Combat/CombatStateComponent.h/.cpp` — Windup → Release → Active → Recovery → Idle, события фаз, коррекция yaw только в Release с суммарным пределом ±15°. После фиксации Q не отменяет атаку; `Obstacle()` переводит Active в Recovery.
-- `Source/AMDM/Tests/CombatInputTests.cpp` и `CombatStateTests.cpp` — автоматические проверки P0–P2 и фаз.
-- `lab/include/amdm/CombatCore.hpp`, `lab/tests/core_tests.cpp` — observer промежуточных переходов и portable regression test.
+### 1. Диагностика ввода
 
-## Реализация P3: один клинок
+- Добавлен `UCombatTelemetryComponent`: raw `Mouse2D`, нормализованная дельта, накопленный жест, контекст, `PreviewYaw`, амплитуда, целевой и фактический transform клинка, фаза и прогресс, FPS и frame time.
+- OS-диагностика показала, что события не теряются: 30 движений дали `Raw=(0.70,0)`, каждое событие `0.0017`, накопление `0.0525`, контекст `Attack`. Фиксация не происходила, поскольку порог был `0.12`.
+- Статическая proxy-модель без движения рук и жёсткое насыщение позы подтверждены как причины неподвижности на малой амплитуде.
 
-- `Source/AMDM/Combat/WeaponContactComponent.h/.cpp` получает реальный transform `DebugGlaiveBlade` и выполняет box-sweep только в Active.
-- Между предыдущим и текущим кадром выполняются 1–64 сегментов с интерполяцией позиции и поворота. `SweepMultiByChannel` использует `ECC_Visibility`; blocking hits сортируются по `Time`.
-- `BeginAttack()` при Release увеличивает `AttackId` и очищает набор целей. Повторный контакт того же актёра с `CombatTarget` в пределах атаки не создаёт вторую запись.
-- Первое нецелевое blocking-препятствие вызывает `Obstacle()` и Recovery; цель за стеной не обрабатывается после остановки.
-- P3 HUD показывает `AttackId`, число уникальных целей и gate. Контакты и препятствия пишутся в `LogAMDMCombat` с `AttackId`, `TargetId`/именем препятствия и `Time`.
-- `AMDM.P3.Contacts.WallAndTargetDedup100` использует настоящие `UWorld`, `UBoxComponent` и collision queries: 100 проходов стены, затем цель без стены, повторный sweep и новый AttackId.
-- `Content/Maps/L_CombatLab.umap` получил сектор C: стена `(-700, 0, 100)`, цель `(-950, 0, 100)`. Сектор B со свободной целью `(650, 0, 100)` сохранён.
-- `Scripts/create_combat_lab.py` теперь загружает существующую карту и обновляет её по именам актёров без дублей; новая карта создаётся только при отсутствии ассета.
+### 2. Математическая модель
+
+- Убрано насыщение `Clamp(GestureLength / 0.45, 0, 1)`: теперь используется экспоненциальный отклик без плоского участка.
+- `PreviewYaw` сжимается к нейтральной позе около нуля. Классификация сектора остаётся отдельной и применяется только при фиксации.
+- Добавлены разные дуги и тайминги:
+  - Short: дуга 80°, `Release=0.10`, `Active=0.12`, `Recovery=0.22`.
+  - Medium: дуга 130°, `Release=0.12`, `Active=0.18`, `Recovery=0.30`.
+  - Long: дуга 180°, `Release=0.15`, `Active=0.24`, `Recovery=0.40`.
+- Сохранены 8 направлений и коррекция только в `Release` с пределом ±15°. Повторного умножения mouse delta на `DeltaTime` нет.
+
+### 3. Анимационный слой
+
+- Добавлены `UGlaiveWeaponComponent` и `UCombatLabAnimInstance`.
+- `ABP_CombatLab` — копия шаблонного `ABP_Unarmed`, к которой добавлены:
+  - `ModifyBone(spine_02)` с additive-поворотом корпуса;
+  - `TwoBoneIK(hand_r)` и `TwoBoneIK(hand_l)` с двумя точками хвата;
+  - ограничение цели 55 см от плеча; направление локтя берётся из `lowerarm_*` текущего base pose.
+- Исходный `ABP_Unarmed` не изменяется. Генератор идемпотентен и проверен повторным запуском.
+- `ACombatLabCharacter` больше не вращает только proxy-статик-имеш: оружие и руки движутся совместно через IK.
+
+### 4. Контакты
+
+- `CombatStateComponent` делит время на шаги до `1/120 с` и вызывает `OnSimulationStep`.
+- `GlaiveWeaponComponent` сначала обновляет фактическую позу, затем `WeaponContactComponent` выполняет sweep. Перед выходом из `Active` обрабатывается финальный кадр `progress=1`.
+- Учитываются центр и обе крайние точки клинка, линейное и угловое перемещение. Число промежуточных шагов зависит от расстояния и угла.
+- Добавлен канал `ECC_GameTraceChannel1` (`AMDM_Combat`) вместо `ECC_Visibility`.
+- Препятствия проверяются в `Release` и `Active`; попадание по цели учитывается только в `Active`.
+- Сохранены дедупликация `(AttackId, TargetId)`, сортировка по времени контакта и остановка на первом препятствии.
+
+### 5. Архитектура и жизненный цикл
+
+- `ACombatLabCharacter` сохраняет движение, камеру и маршрутизацию ввода; оружие, анимация и телеметрия вынесены в отдельные компоненты.
+- Меню прерывает только подготовку. После фиксации атака не отменяется и не запускается повторно после закрытия меню.
+- Контроллер выполняет полный tick на паузе; при закрытии меню и потере фокуса нажатые клавиши сбрасываются. При открытии меню используется `GameAndUI`, при закрытии — `GameOnly`.
 
 ## Фактические команды и результаты
 
 ### Portable core
 
-После инициализации `vcvars64.bat` и добавления CMake в `PATH`:
-
 ```sh
+export PATH="/c/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x64:$PATH"
 cmake -S lab -B lab/build
 cmake --build lab/build --config Release
 ctest --test-dir lab/build -C Release --output-on-failure
@@ -65,77 +82,60 @@ ctest --test-dir lab/build -C Release --output-on-failure
 
 Результат: `100% Built target amdm_core_tests`, `1/1 Test #1 ... Passed`, `100% tests passed out of 1`.
 
-### Development Editor
+### Чистая сборка
 
 ```sh
+"/c/Program Files/Epic Games/UE_5.8/Engine/Build/BatchFiles/Build.bat" AMDMEditor Win64 Development "-Project=C:\Users\jarrh\source\AMDM\AMDM.uproject" -WaitMutex -clean
 "/c/Program Files/Epic Games/UE_5.8/Engine/Build/BatchFiles/Build.bat" AMDMEditor Win64 Development "-Project=C:\Users\jarrh\source\AMDM\AMDM.uproject" -WaitMutex
 ```
 
-Результат P3: успешная сборка `AMDMEditor`, exit code 0.
-
-### Обновление карты
-
-```sh
-"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "C:\Users\jarrh\source\AMDM\AMDM.uproject" -run=pythonscript -script="C:\Users\jarrh\source\AMDM\Scripts\create_combat_lab.py" -unattended -nop4 -nullrhi -stdout -FullStdOutLogOutput
-```
-
-Первый повторный запуск завершился exit code 1: старый скрипт пытался создать уже существующий ассет и не сохранил карту. После исправления на загрузку существующего уровня: `Moving ... to .../Content/Maps/L_CombatLab.umap`, `AMDM: L_CombatLab updated and saved`, `Python script executed successfully`, exit code 0. Предупреждения относятся к deprecated `EditorLevelLibrary` UE 5.8.
+Первая команда очищает target. Вторая выполняет полную сборку: `Result: Succeeded`.
 
 ### UE Automation
 
 ```sh
-"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "C:\Users\jarrh\source\AMDM\AMDM.uproject" /Game/Maps/L_CombatLab -unattended -nop4 -nullrhi -stdout -FullStdOutLogOutput -ExecCmds="Automation RunTests AMDM.; Quit"
+MSYS2_ARG_CONV_EXCL='*' "/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "C:\Users\jarrh\source\AMDM\AMDM.uproject" /Game/Maps/L_CombatLab -unattended -nop4 -nullrhi -stdout -FullStdOutLogOutput -ExecCmds="Automation RunTests AMDM.; Quit"
 ```
 
-Финальный результат P3: 9/9 `Result={Success}`, включая `AMDM.P3.Contacts.WallAndTargetDedup100`; `TEST COMPLETE. EXIT CODE: 0`. Проверены collision queries и ledger, но не движение прикреплённого клинка в PIE.
+Результат: 14/14 `Result={Success}`, `TEST COMPLETE. EXIT CODE: 0`, ошибок `Result={Fail}` нет.
 
-### PIE
+Проверены контекст, отмена, 4 и 8 направлений, неверный ввод, 3 амплитуды, коррекция, генератор анимации, непрерывность траектории, тайминги, фазовые события, 100 проходов стены, дедупликация, окна препятствий, угловой sweep и разбиение 30/60/120 FPS.
 
-```sh
-"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe" "C:\Users\jarrh\source\AMDM\AMDM.uproject" /Game/Maps/L_CombatLab -pie -stdout -FullStdOutLogOutput
-```
+### PIE и функциональные контакты
 
-P0/P1 подтверждены владельцем. P3 PIE запущен для ручной проверки; результат пока **NOT RUN**. Аудиоустройство может заменяться null audio, к контактам это не относится.
+Запуск выполнялся через `UnrealEditor.exe ... /Game/Maps/L_CombatLab -pie -windowed`. Ввод подавался на уровне ОС в PIE-viewport. На снимке видны `Phase: Active 18%`, `AttackId:1`, IK кистей на хвате и фактические transforms. В логе:
 
-## Ручная проверка P3
+- `Active window opened: AttackId=1`;
+- `Contact window closed: AttackId=1 SweepSteps=90 Hits=0 Targets=0`;
+- фаза завершается `Recovery → Idle`; после меню новых атак нет.
 
-1. Подойти к свободной цели B справа от старта. Выполнить атаку так, чтобы клинок прошёл через куб. В Active `Targets` увеличивается не более чем на 1; повторные sweep той же атаки не добавляют записи. Следующая атак получает новый `AttackId` и может снова зарегистрировать цель.
-2. Подойти к сектору C слева, держа стену между персонажем и целью. При контакте клинка со стеной фаза переходит Active → Recovery, в логе есть `Obstacle`, `Targets` остаётся 0.
-3. Атаковать цель C, обойдя стену: допускается одна запись `Contact` на атаку.
-4. Если клинок визуально не достаёт до куба или пересекает его вне Active, это фиксируется как дефект/ограничение proxy, а не как PASS.
+Отдельные standalone-прогоны карты подтвердили:
 
-## Настройка жеста после замечания владельца
+- сектор B: `Contact: AttackId=1`, `Targets=1`, `SweepSteps=89`, `Hits=6`;
+- сектор C: `Obstacle: AttackId=2`, `Targets=0`, `SweepSteps=66`, `Hits=4`.
 
-Владелец сообщил о скачках preview и слишком большом ходе мыши. `CombatInputComponent::PreviewYaw()` теперь возвращает непрерывный `atan2` накопленного смещения; дискретный сектор по-прежнему определяется portable resolver при фиксации. `GestureSensitivity` уменьшен с `0.004` до `0.0025`: пороги Short/Medium/Long соответствуют примерно 48/180/340 raw mouse units вместо 30/113/213. Минимальный жест стал немного длиннее, средний и длинный — короче. Это первая калибровка, удобство ожидает физической проверки.
+Это проверка OS-вводом, а не ручная приёмка владельцем.
 
-Повторная сборка `AMDMEditor Win64 Development`: PASS. UE Automation: 9/9 Success, exit code 0; `EightDirectionsAndThreeAmplitudes` дополнительно проверяет непрерывный угол без изменения сектора. После повторного замечания владельца лог подтвердил загрузку новой `UnrealEditor-AMDM.dll`. Добавлено `RInterpTo` отображаемой позы к целевому повороту со скоростью 18 и `DeltaSeconds`; физический sweep использует тот же сглаженный компонент клинка. Повторная сборка и Automation 9/9 PASS, PIE перезапущен; визуальная плавность ещё не подтверждена.
+## Изменённые и добавленные файлы
 
-### Удалённая диагностика живого PIE
+- `Source/AMDM/Combat/CombatTelemetryComponent.h/.cpp` — диагностическая телеметрия.
+- `Source/AMDM/Combat/GlaiveWeaponComponent.h/.cpp` — владение оружием, подшаги и позы.
+- `Source/AMDM/Combat/CombatLabAnimInstance.h/.cpp` — IK-цели, сглаживание, идемпотентный генератор ABP.
+- `Content/Combat/Animation/ABP_CombatLab.uasset` — бинарный Anim Blueprint.
+- `Source/AMDM/Combat/GlaiveMotion.h/.cpp` — непрерывная модель, амплитуды и общий base grip.
+- `Source/AMDM/Combat/CombatStateComponent.h/.cpp` — тайминги и 120 Гц подшаги.
+- `Source/AMDM/Combat/WeaponContactComponent.h/.cpp` — канал, sweep, окна и диагностика.
+- `Source/AMDM/Input/CombatInputComponent.h/.cpp` — preview и жизненный цикл ввода.
+- `Source/AMDM/Combat/CombatLabCharacter.h/.cpp` — маршрутизация ввода и камера без дублирования оружия.
+- `Source/AMDM/Combat/CombatLabPlayerController.cpp` — меню, пауза и фокус.
+- `Source/AMDM/AMDM.Build.cs`, `Config/DefaultEngine.ini` — editor-only зависимости генератора и канал `AMDM_Combat`.
+- `Source/AMDM/Tests/CombatAnimationTests.cpp`, `CombatInputTests.cpp`, `CombatStateTests.cpp` — новые и обновлённые проверки.
 
-Через UE Python Remote Execution подключились к `CombatLabCharacter` и передали последовательные векторы через реальный обработчик `Look`. Подтверждены владение `Attack`, накопление смещения и последовательный поворот без скачков по секторам: в логе, например, pitch меняется `-12.032`, `-13.035`, `-14.037`, `-15.040`, а в другой серии `-83.222`, `-84.225`, `-85.227`, `-86.230`, `-87.233`. Следовательно, текущий `PreviewYaw` и `RInterpTo` вычисляют непрерывный угол; это не подтверждает плавность физической мыши у владельца.
+## Оставшиеся ограничения и следующий шаг
 
-В неактивном окне PIE обнаружен `dt=0.125` (3 FPS), что само даёт видимые рывки. В активном окне во время probe наблюдалось примерно 20–40 FPS; это не benchmark и не доказательство FPS-независимости. Временные `UFUNCTION`, `DebugLook` и настройка Remote Execution удалены, probe-скрипты и снимки очищены. Чистая Development Editor сборка: `Result: Succeeded`, exit code 0; UE Automation: 9/9 Success, `TEST COMPLETE. EXIT CODE: 0`. Чистый PIE запущен для повторной физической проверки. P3 остаётся **IN PROGRESS**.
+1. Владельцу нужно вручную проверить в PIE плавность, естественность IK, удобство трёх амплитуд и физические контакты. Это не заменено OS-прогоном.
+2. Для T08 ещё не реализованы два клинка и мебель. До их ворот P3 не считается полностью закрытым.
+3. Независимость FPS подтверждена для проверенного эталонного жеста: финальные позиция, поворот и число контактов совпадают при 30/60/120 FPS. Общая независимость всех боевых случаев не заявляется.
+4. Диагностические `Active window`, `Sweep sample` и `Contact window` в `LogAMDMCombat` оставлены для ревью P3; после ручной приёмки их можно сократить.
 
-### Процедурная траектория proxy
-
-По повторному замечанию владельца реализован `Source/AMDM/Combat/GlaiveMotion.h/.cpp`: Windup следует за жестом, Release плавно переводит текущую позу в замах, Active проводит дугу 130° с перемещением и амплитудным вылетом, Recovery возвращает клинок из фактической позы в Idle. Это процедурная debug-анимация proxy, не authored skeletal montage или готовый боевой набор. Направление, восемь секторов, коррекция ±15° и сюжетные профили не изменялись.
-
-`AttackMachine::PhaseProgress()` передаёт фактический прогресс фазы без дублирования формул таймера. В `BeginPlay` задан порядок `CombatState → Character/GlaiveMotion → WeaponContacts`, поэтому sweep читает новую позу видимого клинка. Урон по-прежнему не реализован, gate открывается только в Active.
-
-`AMDM.P3.Motion.PhaseTrajectoryContinuity` проверяет восемь направлений, 60 выборок Active, конечные transform, стыки Release/Active и Active/Recovery и возврат в Idle. Development Editor: `Result: Succeeded`, exit code 0. Portable MSVC: 1/1 PASS. UE Automation: 10/10 Success, `TEST COMPLETE. EXIT CODE: 0`. PIE запущен с `MSYS2_ARG_CONV_EXCL=*`, чтобы Git Bash не преобразовывал `/Game/Maps/L_CombatLab` в локальный путь. После отсутствия видимых изменений Unreal Editor был полностью закрыт, повторно собран и перезапущен; HUD получил маркер `P3 MOTION`, лог подтверждает загрузку проектной `UnrealEditor-AMDM.dll`. Физическая плавность и контакты ещё не подтверждены; P3 остаётся **IN PROGRESS**.
-
-### Непрерывный отклик Windup на малый жест
-
-Повторный C++ probe показал, что `Move` работает во время Windup: персонаж развивал скорость 450 и остановился у `x=557.518` перед целью B около `x=650`; это столкновение, а не отказ движения. Прежний preview использовал только `atan2`, поэтому радиальное движение вдоль уже выбранного направления не меняло позу даже после dead zone. `PreviewYaw()` больше не ждёт resolver: угол вычисляется для любого конечного накопленного смещения. `FGlaiveMotion::Advance` дополнительно получает длину жеста и плавно отводит клинок в Windup. Resolver восьми секторов, минимальная длина фиксации `0.12`, амплитуды и ограничение коррекции ±15° не изменены. Чувствительность физической мыши повторно не изменялась.
-
-Automation дополнен проверками видимого отклика до dead zone и невозможности commit коротким жестом. Portable CMake/MSVC build и CTest: **1/1 PASS**. Свежий PIE probe через настоящие C++ `Look`/gesture handlers с `-UseFixedTimeStep -FPS=60` подтвердил ненулевое перемещение pivot уже при `Gesture=0.01`, последовательные позы каждого кадра и прохождение Release → Active → Recovery. Это подтверждает кодовый путь и математическую непрерывность при фиксированном шаге, но не физическую плавность мыши и не независимость игры от FPS. Временные UFUNCTION, local Python Remote Execution и все созданные probe-файлы после замера удалены. Чистая Development Editor сборка после очистки: `Result: Succeeded`, exit code 0. Первый Automation выявил ошибку нового test expectation (`12` вместо четырёх ранее выполненных commit); константа исправлена без изменения runtime, повторный полный прогон: **10/10 Success**, `TEST COMPLETE. EXIT CODE: 0`. Обычный PIE без фиксированного timestep перезапущен; лог подтверждает загрузку проектной DLL и вход в `UEDPIE_0_L_CombatLab`. P3 остаётся **IN PROGRESS** до ручной проверки владельца и реальных контактов.
-
-### Оси траектории и привязка хвата
-
-Владелец подтвердил возросшую плавность, но обнаружил перепутанные плоскости движения и отрыв оружия от руки. Причина в коде: поза рассчитывалась в локальных осях `hand_r`, а смещение до 70 см применялось непосредственно к socket pivot. Теперь `FGlaiveMotion` рассчитывает вращение в осях персонажа, `ACombatLabCharacter` преобразует его в world rotation, а локальная позиция pivot всегда равна нулю. Горизонтальная компонента жеста задаёт горизонтальную дугу, вертикальная — подъём/опускание; размах применяется к соответствующим компонентам направления, а не к общему углу. Движение вычисляется для кончика клинка вокруг неподвижного хвата. Это по-прежнему процедурный proxy, не authored skeletal/IK animation.
-
-`AMDM.P3.Motion.PhaseTrajectoryContinuity` дополнен проверками нулевого смещения хвата, движения blade tip, сохранения высоты при горизонтальном замахе, вертикальных ударов вверх/вниз без бокового поворота и малых жестов. Development Editor: `Result: Succeeded`. Первый прогон новой активной дуги остановился на чрезмерном ожидании разности высот восходящего удара; порог проверки уточнён по знаку подъёма, runtime не менялся. Повторный полный Automation: **10/10 Success**, `TEST COMPLETE. EXIT CODE: 0`. Физическое соответствие направлений и хвата ожидает повторной проверки владельца; P3 остаётся **IN PROGRESS**.
-
-## Следующая задача
-
-Получить физическое подтверждение одноклинкового P3. Затем отдельно расширить T08 на мебель и дедупликацию `(AttackId, TargetId)` двух клинков. До завершения этих ворот P4, профили кампании, производство мира и сюжета не начинать.
+Следующая задача — ручная приёмка одноклинкового P3, затем отдельная реализация двух клинков и мебели. P4, профили кампании, мир и сюжет не начинать.

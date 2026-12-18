@@ -44,23 +44,8 @@ namespace
 
 UCombatInputComponent::UCombatInputComponent()
 {
-    PrimaryComponentTick.bCanEverTick = true;
+    PrimaryComponentTick.bCanEverTick = false;
     Settings.sectors = 8;
-}
-
-void UCombatInputComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-    Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-    if (GEngine && GetOwner() && GetOwner()->GetWorld() && GetOwner()->GetWorld()->IsGameWorld())
-    {
-        const FString Direction = LastCommittedDirection == ECombatGestureDirection::None
-            ? TEXT("None")
-            : *StaticEnum<ECombatGestureDirection>()->GetNameStringByValue(static_cast<int64>(LastCommittedDirection));
-        const FVector2D Displacement = GestureDisplacement();
-        GEngine->AddOnScreenDebugMessage(1001, 0.0f, FColor::Cyan,
-            FString::Printf(TEXT("GCS P2 | %s | Dir: %s | Gesture: %.3f, %.3f (%.3f) | Mouse: %.1f, %.1f | Commits: %d"),
-                *DebugPhase, *Direction, Displacement.X, Displacement.Y, Displacement.Length(), LastDelta.X, LastDelta.Y, CommitCounter));
-    }
 }
 
 bool UCombatInputComponent::RequestContexts(const TArray<ECombatInputContext>& Requests)
