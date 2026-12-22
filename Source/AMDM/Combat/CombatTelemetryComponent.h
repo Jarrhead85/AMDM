@@ -52,6 +52,12 @@ struct FCombatTelemetrySnapshot
 
     UPROPERTY()
     bool bMouseDeltaRoutedToWeapon = false;
+
+    UPROPERTY()
+    double PrimaryHandGapCm = 0.0;
+
+    UPROPERTY()
+    double SecondaryHandGapCm = 0.0;
 };
 
 UCLASS(ClassGroup=(AMDM), meta=(BlueprintSpawnableComponent))

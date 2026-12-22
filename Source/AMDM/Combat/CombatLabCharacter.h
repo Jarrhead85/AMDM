@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "InputAction.h"
 #include "Combat/GlaiveWeaponComponent.h"
 #include "CombatLabCharacter.generated.h"
 
@@ -23,12 +24,14 @@ class AMDM_API ACombatLabCharacter : public ACharacter
 public:
     ACombatLabCharacter();
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
     UCombatInputComponent* GetCombatInput() const { return CombatInput; }
     UCombatStateComponent* GetCombatState() const { return CombatState; }
     UGlaiveWeaponComponent* GetGlaiveWeapon() const { return GlaiveWeapon; }
+    bool IsMenuInputEnabledWhenPaused() const { return MenuAction && MenuAction->bTriggerWhenPaused; }
     void ToggleTargetAccompaniment();
     void SetTargetAccompaniment(bool bEnabled);
 
@@ -78,8 +81,6 @@ private:
     UPROPERTY(VisibleAnywhere, Category="Input")
     TObjectPtr<UInputAction> MenuAction;
 
-    UPROPERTY(EditDefaultsOnly, Category="Combat")
-    float GestureSensitivity = 0.0025f;
-
     bool bTargetAccompaniment = false;
+    FDelegateHandle PhaseChangedHandle;
 };

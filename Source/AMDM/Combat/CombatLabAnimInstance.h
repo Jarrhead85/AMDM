@@ -28,6 +28,12 @@ public:
     FRotator SpineRotation = FRotator::ZeroRotator;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation")
+    FRotator RightHandRotation = FRotator::ZeroRotator;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation")
+    FRotator LeftHandRotation = FRotator::ZeroRotator;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Animation")
     float IKAlpha = 1.0f;
 
 #if WITH_EDITOR

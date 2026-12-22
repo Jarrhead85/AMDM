@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Combat/GestureSettings.h"
 #include "amdm/CombatCore.hpp"
 #include "CombatInputComponent.generated.h"
 
@@ -66,20 +67,23 @@ public:
         return Resolved ? static_cast<ECombatGestureDirection>(static_cast<uint8>(Resolved->direction) + 1) : ECombatGestureDirection::None;
     }
     ECombatGestureAmplitude LastAmplitude() const { return LastCommittedAmplitude; }
-    double PreviewYaw() const
+    FVector2D PreviewVector() const
     {
         const amdm::Vec2 Value = Gesture.Displacement();
         const double Length = FMath::Sqrt(Value.x * Value.x + Value.y * Value.y);
         if (!FMath::IsFinite(Length) || Length <= 0.0)
         {
-            return 0.0;
+            return FVector2D::ZeroVector;
         }
-        const double Response = Length / (Length + 0.04);
-        return FMath::RadiansToDegrees(FMath::Atan2(Value.y, Value.x)) * Response;
+        const double Response = Length / (Length + GestureTuning->PreviewResponseScale);
+        return FVector2D(Value.x * Response, Value.y * Response);
     }
     FVector2D GestureDisplacement() const { const amdm::Vec2 Value = Gesture.Displacement(); return FVector2D(Value.x, Value.y); }
     FVector2D LastInputDelta() const { return LastDelta; }
     int32 CommitCount() const { return CommitCounter; }
+
+    UPROPERTY(EditAnywhere, Category="Combat|Gesture")
+    TObjectPtr<UCombatGestureSettings> GestureTuning;
 
 private:
     void ResetGesture();

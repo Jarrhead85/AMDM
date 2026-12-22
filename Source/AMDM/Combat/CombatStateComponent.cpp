@@ -36,12 +36,28 @@ void UCombatStateComponent::AdvanceTime(float DeltaTime)
 
     float Remaining = DeltaTime;
     constexpr float MaxStep = 1.0f / 120.0f;
-    while (Remaining > 0.0f)
+    constexpr float MinStep = 1.e-6f;
+    while (Remaining > MinStep)
     {
-        const float Step = FMath::Min(Remaining, MaxStep);
-        Remaining -= Step;
+        const ECombatAttackPhase CurrentPhase = Phase();
+        const double PhaseRemaining = PhaseRemainingSeconds();
+        const float StepLimit = FMath::Min(Remaining, MaxStep);
+        const bool bPhaseEndsInsideStep = PhaseRemaining > 0.0 &&
+            PhaseRemaining <= static_cast<double>(StepLimit) + 1.e-6;
+        const float Step = bPhaseEndsInsideStep
+            ? FMath::Clamp(static_cast<float>(PhaseRemaining), MinStep, StepLimit)
+            : StepLimit;
+
+        if (bPhaseEndsInsideStep &&
+            (CurrentPhase == ECombatAttackPhase::Release || CurrentPhase == ECombatAttackPhase::Active))
+        {
+            OnPhaseSegmentComplete.Broadcast(CurrentPhase, 1.0);
+        }
+
+        Remaining = FMath::Max(0.0f, Remaining - Step);
         Machine.Advance(Step, [this](amdm::AttackPhase)
         {
+            LastCompletionReason = ECombatAttackPhaseReason::TimeElapsed;
             BroadcastPhase();
         });
         OnSimulationStep.Broadcast(Step);
@@ -54,6 +70,7 @@ bool UCombatStateComponent::BeginAttack()
     {
         return false;
     }
+    LastCompletionReason = ECombatAttackPhaseReason::None;
     CommittedDirection = ECombatGestureDirection::None;
     CommittedAmplitude = ECombatGestureAmplitude::None;
     TrajectoryYawDegrees = 0.0;
@@ -69,6 +86,7 @@ bool UCombatStateComponent::CommitAttack(ECombatGestureDirection Direction, ECom
     {
         return false;
     }
+    LastCompletionReason = ECombatAttackPhaseReason::None;
     CommittedDirection = Direction;
     CommittedAmplitude = Amplitude;
     CommittedYawDegrees = (static_cast<int32>(Direction) - 1) * 45.0;
@@ -94,6 +112,7 @@ bool UCombatStateComponent::Obstacle()
     {
         return false;
     }
+    LastCompletionReason = ECombatAttackPhaseReason::Obstacle;
     BroadcastPhase();
     return true;
 }
@@ -104,6 +123,7 @@ bool UCombatStateComponent::CancelAttack()
     {
         return false;
     }
+    LastCompletionReason = ECombatAttackPhaseReason::Cancelled;
     CommittedDirection = ECombatGestureDirection::None;
     CommittedAmplitude = ECombatGestureAmplitude::None;
     BroadcastPhase();
@@ -113,6 +133,28 @@ bool UCombatStateComponent::CancelAttack()
 void UCombatStateComponent::InterruptPreparation()
 {
     CancelAttack();
+}
+
+double UCombatStateComponent::PhaseDuration() const
+{
+    const amdm::AttackTiming Timing = TimingForAmplitude(CommittedAmplitude);
+    switch (Machine.Phase())
+    {
+    case amdm::AttackPhase::Release: return Timing.release;
+    case amdm::AttackPhase::Active: return Timing.active;
+    case amdm::AttackPhase::Recovery: return Timing.recovery;
+    default: return 0.0;
+    }
+}
+
+double UCombatStateComponent::PhaseRemainingSeconds() const
+{
+    const double Duration = PhaseDuration();
+    if (Duration <= 0.0)
+    {
+        return 0.0;
+    }
+    return FMath::Max(0.0, (1.0 - PhaseProgress()) * Duration);
 }
 
 ECombatAttackPhase UCombatStateComponent::ToUE(amdm::AttackPhase Phase)

@@ -76,6 +76,7 @@ ACombatLabCharacter::ACombatLabCharacter()
     CancelAction = CreateDefaultSubobject<UInputAction>(TEXT("CancelAction"));
     CameraModeAction = CreateDefaultSubobject<UInputAction>(TEXT("CameraModeAction"));
     MenuAction = CreateDefaultSubobject<UInputAction>(TEXT("MenuAction"));
+    MenuAction->bTriggerWhenPaused = true;
 
     auto MapMovement = [this](FKey Key, bool bNegate, bool bSwizzle)
     {
@@ -110,13 +111,22 @@ void ACombatLabCharacter::BeginPlay()
     CombatTelemetry->SetTrackedWeapon(GlaiveWeapon->GetPivot(), GlaiveWeapon->GetBlade());
     CombatTelemetry->AddTickPrerequisiteActor(this);
     CombatTelemetry->AddTickPrerequisiteComponent(WeaponContacts);
-    CombatState->OnPhaseChanged.AddLambda([this](ECombatAttackPhase Phase, ECombatGestureDirection)
+    PhaseChangedHandle = CombatState->OnPhaseChanged.AddLambda([this](ECombatAttackPhase Phase, ECombatGestureDirection)
     {
         if (Phase == ECombatAttackPhase::Active || Phase == ECombatAttackPhase::Idle)
         {
             CombatInput->ReleaseContext(ECombatInputContext::Attack);
         }
     });
+}
+
+void ACombatLabCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (CombatState)
+    {
+        CombatState->OnPhaseChanged.Remove(PhaseChangedHandle);
+    }
+    Super::EndPlay(EndPlayReason);
 }
 
 void ACombatLabCharacter::Tick(float DeltaSeconds)
@@ -201,7 +211,7 @@ void ACombatLabCharacter::Look(const FInputActionValue& Value)
         }
         else
         {
-            CombatInput->AddGestureDelta(Delta * GestureSensitivity);
+            CombatInput->AddGestureDelta(Delta * CombatInput->GestureTuning->Sensitivity);
         }
     }
 }
@@ -232,8 +242,11 @@ void ACombatLabCharacter::ReleaseGesture()
 
 void ACombatLabCharacter::CancelGesture()
 {
-    CombatState->CancelAttack();
-    CombatInput->CancelPreparation();
+    if (CombatState->Phase() == ECombatAttackPhase::Windup)
+    {
+        CombatState->CancelAttack();
+        CombatInput->CancelPreparation();
+    }
 }
 
 void ACombatLabCharacter::ToggleMenu()

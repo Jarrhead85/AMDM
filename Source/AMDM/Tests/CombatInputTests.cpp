@@ -82,10 +82,9 @@ bool FCombatDirectionsTest::RunTest(const FString& Parameters)
     Input->BeginAttack();
     Input->AddGestureDelta(FVector2D(0.02, 0.01));
     const double SmallPreviewLength = FMath::Sqrt(0.02 * 0.02 + 0.01 * 0.01);
-    const double ExpectedSmallPreview = FMath::RadiansToDegrees(FMath::Atan2(0.01, 0.02)) *
-        (SmallPreviewLength / (SmallPreviewLength + 0.04));
+    const FVector2D ExpectedSmallPreview = FVector2D(0.02, 0.01) * (SmallPreviewLength / (SmallPreviewLength + 0.04));
     TestTrue(TEXT("Preview responds below the commit dead zone"),
-        FMath::IsNearlyEqual(Input->PreviewYaw(), ExpectedSmallPreview, 1.e-9));
+        FVector2D::Distance(Input->PreviewVector(), ExpectedSmallPreview) < 1.e-9);
     TestFalse(TEXT("Small preview does not commit"), Input->ReleaseAttack());
     TestEqual(TEXT("Small preview leaves commit count unchanged"), Input->CommitCount(), 4);
     Input->BeginAttack();
@@ -124,17 +123,19 @@ bool FCombatEightDirectionsTest::RunTest(const FString& Parameters)
 
     Input->BeginAttack();
     Input->AddGestureDelta(FVector2D(0.5, 0.0));
-    TestEqual(TEXT("Preview starts at exact gesture angle"), Input->PreviewYaw(), 0.0);
+    TestTrue(TEXT("Preview starts at exact gesture angle"),
+        FVector2D::Distance(Input->PreviewVector(), FVector2D(0.5 * (0.5 / 0.54), 0.0)) < 0.001);
     Input->AddGestureDelta(FVector2D(0.0, 0.1));
     const double PreviewLength = FMath::Sqrt(0.5 * 0.5 + 0.1 * 0.1);
-    const double ExpectedPreview = FMath::RadiansToDegrees(FMath::Atan2(0.1, 0.5)) * (PreviewLength / (PreviewLength + 0.04));
-    TestTrue(TEXT("Preview is continuous between sectors"), FMath::IsNearlyEqual(Input->PreviewYaw(), ExpectedPreview, 1.e-9));
+    const FVector2D ExpectedPreview = FVector2D(0.5, 0.1) * (PreviewLength / (PreviewLength + 0.04));
+    TestTrue(TEXT("Preview is continuous between sectors"),
+        FVector2D::Distance(Input->PreviewVector(), ExpectedPreview) < 1.e-9);
     TestEqual(TEXT("Continuous preview keeps committed sector resolution"), Input->PreviewDirection(), ECombatGestureDirection::Right);
     Input->CancelPreparation();
 
     Input->BeginAttack();
     Input->AddGestureDelta(FVector2D(1.e-8, -1.e-8));
-    TestTrue(TEXT("Preview converges to neutral orientation at zero displacement"), FMath::Abs(Input->PreviewYaw()) < 0.001);
+    TestTrue(TEXT("Preview converges to neutral orientation at zero displacement"), Input->PreviewVector().Length() < 0.001);
     TestFalse(TEXT("Near-zero preview cannot commit"), Input->ReleaseAttack());
     Input->CancelPreparation();
 

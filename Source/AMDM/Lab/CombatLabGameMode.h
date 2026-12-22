@@ -11,4 +11,5 @@ class AMDM_API ACombatLabGameMode : public AGameModeBase
 
 public:
     ACombatLabGameMode();
+    virtual void BeginPlay() override;
 };

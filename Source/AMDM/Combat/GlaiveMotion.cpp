@@ -12,33 +12,47 @@ FRotator FGlaiveMotion::BaseGripRotation()
 
 namespace
 {
-    FTransform MakePose(double Yaw)
+    FTransform GetBasePose(const FTransform& Base)
     {
-        const double Radians = FMath::DegreesToRadians(Yaw);
-        const double Pitch = 55.0 + 50.0 * FMath::Sin(Radians);
-        const double ActorYaw = 45.0 * FMath::Cos(Radians);
-        return FTransform(FRotator(Pitch, ActorYaw, 0.0), FGlaiveMotion::BaseGripLocation());
+        return Base.Equals(FTransform::Identity, 0.0001f)
+            ? FTransform(FGlaiveMotion::BaseGripRotation(), FGlaiveMotion::BaseGripLocation())
+            : Base;
     }
 
-    FTransform WindupPose(double Yaw, double GestureLength)
+    FTransform MakePoseFromRadians(const FTransform& Base, double Radians)
     {
-        const double Pullback = 45.0 * (1.0 - FMath::Exp(-GestureLength / 0.35));
-        FTransform Pose = MakePose(Yaw - Pullback);
-        const double Radians = FMath::DegreesToRadians(Yaw);
-        Pose.SetLocation(FGlaiveMotion::BaseGripLocation() - FVector(0.08 * Pullback * FMath::Cos(Radians),
+        const FTransform ActualBase = GetBasePose(Base);
+        const double Pitch = ActualBase.GetRotation().Rotator().Pitch + 50.0 * FMath::Sin(Radians);
+        const double ActorYaw = ActualBase.GetRotation().Rotator().Yaw * FMath::Cos(Radians);
+        return FTransform(FRotator(Pitch, ActorYaw, 0.0), ActualBase.GetLocation());
+    }
+
+    FTransform MakePose(const FTransform& Base, double Yaw)
+    {
+        return MakePoseFromRadians(Base, FMath::DegreesToRadians(Yaw));
+    }
+
+    FTransform WindupPose(const FTransform& Base, const FVector2D& Direction, double PullbackResponseScale, double GestureLength)
+    {
+        const FTransform ActualBase = GetBasePose(Base);
+        const double Radians = FMath::Atan2(Direction.Y, Direction.X);
+        const double Pullback = 45.0 * (1.0 - FMath::Exp(-GestureLength / PullbackResponseScale));
+        FTransform Pose = MakePoseFromRadians(ActualBase, Radians - FMath::DegreesToRadians(Pullback));
+        Pose.SetLocation(ActualBase.GetLocation() - FVector(0.08 * Pullback * FMath::Cos(Radians),
             0.08 * Pullback * FMath::Sin(Radians), 0.0));
         return Pose;
     }
 
-    FTransform AttackPose(double Yaw, double Swing)
+    FTransform AttackPose(const FTransform& Base, double Yaw, double Swing)
     {
+        const FTransform ActualBase = GetBasePose(Base);
         const double Radians = FMath::DegreesToRadians(Yaw);
         const double Horizontal = FMath::Cos(Radians);
         const double Vertical = FMath::Sin(Radians);
-        const double Pitch = 55.0 + (50.0 + Swing) * Vertical;
-        const double ActorYaw = (45.0 + Swing) * Horizontal;
+        const double Pitch = ActualBase.GetRotation().Rotator().Pitch + (50.0 + Swing) * Vertical;
+        const double ActorYaw = (ActualBase.GetRotation().Rotator().Yaw + Swing) * Horizontal;
         const FVector GripOffset(0.08 * Swing * Horizontal, 0.08 * Swing * Vertical, 0.0);
-        return FTransform(FRotator(Pitch, ActorYaw, 0.0), FGlaiveMotion::BaseGripLocation() + GripOffset);
+        return FTransform(FRotator(Pitch, ActorYaw, 0.0), ActualBase.GetLocation() + GripOffset);
     }
 
     double SwingHalfArc(ECombatGestureAmplitude Amplitude)
@@ -52,14 +66,14 @@ namespace
         }
     }
 
-    FTransform ReadyPose(double Yaw, ECombatGestureAmplitude Amplitude)
+    FTransform ReadyPose(const FTransform& Base, double Yaw, ECombatGestureAmplitude Amplitude)
     {
-        return AttackPose(Yaw, -SwingHalfArc(Amplitude));
+        return AttackPose(Base, Yaw, -SwingHalfArc(Amplitude));
     }
 
-    FTransform FollowThroughPose(double Yaw, ECombatGestureAmplitude Amplitude)
+    FTransform FollowThroughPose(const FTransform& Base, double Yaw, ECombatGestureAmplitude Amplitude)
     {
-        return AttackPose(Yaw, SwingHalfArc(Amplitude));
+        return AttackPose(Base, Yaw, SwingHalfArc(Amplitude));
     }
 
     FTransform BlendPose(const FTransform& From, const FTransform& To, double Alpha)
@@ -85,6 +99,7 @@ FGlaiveMotion::FGlaiveMotion()
 
 void FGlaiveMotion::Reset(const FTransform& InCurrentPose)
 {
+    BasePose = InCurrentPose;
     CurrentPose = InCurrentPose;
     ReleaseStartPose = InCurrentPose;
     RecoveryStartPose = InCurrentPose;
@@ -92,8 +107,17 @@ void FGlaiveMotion::Reset(const FTransform& InCurrentPose)
     bRecoveryCaptured = false;
 }
 
-FTransform FGlaiveMotion::Advance(ECombatAttackPhase Phase, double PhaseProgress, double DirectionYaw,
-    ECombatGestureAmplitude Amplitude, double DeltaSeconds, double GestureLength)
+void FGlaiveMotion::SetContactPose(const FTransform& Pose)
+{
+    CurrentPose = Pose;
+    RecoveryStartPose = Pose;
+    bReleaseCaptured = false;
+    bRecoveryCaptured = true;
+}
+
+FTransform FGlaiveMotion::Advance(ECombatAttackPhase Phase, double PhaseProgress, const FVector2D& PreviewVector,
+    double DirectionYaw, ECombatGestureAmplitude Amplitude, double DeltaSeconds, double GestureLength,
+    const UCombatGestureSettings* Tuning)
 {
     if (!FMath::IsFinite(DirectionYaw))
     {
@@ -103,6 +127,7 @@ FTransform FGlaiveMotion::Advance(ECombatAttackPhase Phase, double PhaseProgress
     {
         GestureLength = 0.0;
     }
+    const double PullbackResponseScale = Tuning ? Tuning->PullbackResponseScale : 0.35;
     const double Alpha = FMath::IsFinite(PhaseProgress) ? FMath::Clamp(PhaseProgress, 0.0, 1.0) : 0.0;
     const double Delta = FMath::IsFinite(DeltaSeconds) ? FMath::Max(0.0, DeltaSeconds) : 0.0;
 
@@ -111,7 +136,7 @@ FTransform FGlaiveMotion::Advance(ECombatAttackPhase Phase, double PhaseProgress
     case ECombatAttackPhase::Windup:
         bReleaseCaptured = false;
         bRecoveryCaptured = false;
-        CurrentPose = SmoothPose(CurrentPose, WindupPose(DirectionYaw, GestureLength), Delta, 30.0);
+        CurrentPose = SmoothPose(CurrentPose, WindupPose(BasePose, PreviewVector, PullbackResponseScale, GestureLength), Delta, 45.0);
         break;
     case ECombatAttackPhase::Release:
         if (!bReleaseCaptured)
@@ -120,12 +145,12 @@ FTransform FGlaiveMotion::Advance(ECombatAttackPhase Phase, double PhaseProgress
             bReleaseCaptured = true;
         }
         bRecoveryCaptured = false;
-        CurrentPose = BlendPose(ReleaseStartPose, ReadyPose(DirectionYaw, Amplitude), Alpha);
+        CurrentPose = BlendPose(ReleaseStartPose, ReadyPose(BasePose, DirectionYaw, Amplitude), Alpha);
         break;
     case ECombatAttackPhase::Active:
         bReleaseCaptured = false;
         bRecoveryCaptured = false;
-        CurrentPose = BlendPose(ReadyPose(DirectionYaw, Amplitude), FollowThroughPose(DirectionYaw, Amplitude), Alpha);
+        CurrentPose = BlendPose(ReadyPose(BasePose, DirectionYaw, Amplitude), FollowThroughPose(BasePose, DirectionYaw, Amplitude), Alpha);
         break;
     case ECombatAttackPhase::Recovery:
         bReleaseCaptured = false;
@@ -134,12 +159,12 @@ FTransform FGlaiveMotion::Advance(ECombatAttackPhase Phase, double PhaseProgress
             RecoveryStartPose = CurrentPose;
             bRecoveryCaptured = true;
         }
-        CurrentPose = BlendPose(RecoveryStartPose, MakePose(0.0), Alpha);
+        CurrentPose = BlendPose(RecoveryStartPose, MakePose(BasePose, 0.0), Alpha);
         break;
     default:
         bReleaseCaptured = false;
         bRecoveryCaptured = false;
-        CurrentPose = SmoothPose(CurrentPose, MakePose(0.0), Delta, 18.0);
+        CurrentPose = SmoothPose(CurrentPose, MakePose(BasePose, 0.0), Delta, 30.0);
         break;
     }
     return CurrentPose;

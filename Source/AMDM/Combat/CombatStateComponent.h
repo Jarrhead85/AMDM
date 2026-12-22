@@ -16,8 +16,18 @@ enum class ECombatAttackPhase : uint8
     Recovery
 };
 
+UENUM()
+enum class ECombatAttackPhaseReason : uint8
+{
+    None,
+    TimeElapsed,
+    Obstacle,
+    Cancelled
+};
+
 DECLARE_MULTICAST_DELEGATE_TwoParams(FCombatPhaseChanged, ECombatAttackPhase, ECombatGestureDirection);
 DECLARE_MULTICAST_DELEGATE_OneParam(FCombatSimulationStep, float);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FCombatPhaseSegmentComplete, ECombatAttackPhase, double);
 
 UCLASS(ClassGroup=(AMDM), meta=(BlueprintSpawnableComponent))
 class AMDM_API UCombatStateComponent : public UActorComponent
@@ -41,9 +51,13 @@ public:
     ECombatGestureAmplitude Amplitude() const { return CommittedAmplitude; }
     double TrajectoryYaw() const { return TrajectoryYawDegrees; }
     double PhaseProgress() const { return Machine.PhaseProgress(); }
+    double PhaseDuration() const;
+    double PhaseRemainingSeconds() const;
+    ECombatAttackPhaseReason CompletionReason() const { return LastCompletionReason; }
     bool CanApplyDamage() const { return Machine.Phase() == amdm::AttackPhase::Active; }
     FCombatPhaseChanged OnPhaseChanged;
     FCombatSimulationStep OnSimulationStep;
+    FCombatPhaseSegmentComplete OnPhaseSegmentComplete;
 
 private:
     static ECombatAttackPhase ToUE(amdm::AttackPhase Phase);
@@ -52,6 +66,7 @@ private:
     amdm::AttackMachine Machine;
     ECombatGestureDirection CommittedDirection = ECombatGestureDirection::None;
     ECombatGestureAmplitude CommittedAmplitude = ECombatGestureAmplitude::None;
+    ECombatAttackPhaseReason LastCompletionReason = ECombatAttackPhaseReason::None;
     double TrajectoryYawDegrees = 0.0;
     double CommittedYawDegrees = 0.0;
 };

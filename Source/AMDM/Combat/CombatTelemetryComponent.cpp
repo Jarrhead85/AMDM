@@ -2,7 +2,9 @@
 
 #include "AMDM.h"
 #include "Combat/GlaiveWeaponComponent.h"
+#include "Combat/CombatLabAnimInstance.h"
 #include "Combat/WeaponContactComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -40,7 +42,7 @@ void UCombatTelemetryComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     Snapshot.NormalizedGestureDelta = Input->LastInputDelta();
     Snapshot.AccumulatedGesture = Input->GestureDisplacement();
     Snapshot.Context = Input->Owner();
-    Snapshot.PreviewYaw = Input->PreviewYaw();
+    Snapshot.PreviewYaw = FMath::RadiansToDegrees(FMath::Atan2(Input->PreviewVector().Y, Input->PreviewVector().X));
     Snapshot.Amplitude = Input->LastAmplitude();
     Snapshot.Phase = State->Phase();
     Snapshot.PhaseProgress = State->PhaseProgress();
@@ -52,6 +54,16 @@ void UCombatTelemetryComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     {
         Snapshot.TargetBladeTransform = Weapon->GetTargetBladeTransform();
         Snapshot.ActualBladeTransform = Weapon->GetActualBladeTransform();
+        if (USkeletalMeshComponent* Mesh = Owner->FindComponentByClass<USkeletalMeshComponent>())
+        {
+            if (UCombatLabAnimInstance* Anim = Cast<UCombatLabAnimInstance>(Mesh->GetAnimInstance()))
+            {
+                Snapshot.PrimaryHandGapCm = FVector::Distance(Anim->RightHandTarget,
+                    Mesh->GetBoneLocation(TEXT("hand_r"), EBoneSpaces::WorldSpace));
+                Snapshot.SecondaryHandGapCm = FVector::Distance(Anim->LeftHandTarget,
+                    Mesh->GetBoneLocation(TEXT("hand_l"), EBoneSpaces::WorldSpace));
+            }
+        }
     }
     else if (TrackedPivot.IsValid() && TrackedBlade.IsValid())
     {
@@ -74,14 +86,15 @@ void UCombatTelemetryComponent::TickComponent(float DeltaTime, ELevelTick TickTy
             Snapshot.ActualBladeTransform.GetLocation().X, Snapshot.ActualBladeTransform.GetLocation().Y, Snapshot.ActualBladeTransform.GetLocation().Z,
             ActualRotation.Pitch, ActualRotation.Yaw, ActualRotation.Roll);
         const FString WeaponStatus = Contacts
-            ? FString::Printf(TEXT("AttackId:%u Targets:%d Gate:%s"), Contacts->AttackId(), Contacts->ContactCount(),
+            ? FString::Printf(TEXT("AttackId:%u Targets:%d Light:%d Zones:%d Gate:%s"), Contacts->AttackId(),
+                Contacts->ContactCount(), Contacts->LightContactCount(), Contacts->ZoneCount(),
                 State->CanApplyDamage() ? TEXT("Active") : TEXT("Closed"))
             : TEXT("No contact component");
 
         GEngine->AddOnScreenDebugMessage(1000, 0.0f, FColor::Cyan,
             FString::Printf(TEXT("P3 DIAG | RawMouse: %.2f, %.2f | Normalized: %.4f, %.4f | Accum: %.4f, %.4f (%.4f)\n"
                 "Context: %s | PreviewYaw: %.2f | Amplitude: %s | Phase: %s %.1f%%\n"
-                "Target: %s\nActual: %s\n%s | FPS: %.1f | Frame: %.2f ms | Mouse->Weapon: %s"),
+                "Target: %s\nActual: %s\n%s | FPS: %.1f | Frame: %.2f ms | HandsGap: %.1f/%.1f cm | Mouse->Weapon: %s"),
                 Snapshot.RawMouseDelta.X, Snapshot.RawMouseDelta.Y,
                 Snapshot.NormalizedGestureDelta.X, Snapshot.NormalizedGestureDelta.Y,
                 Snapshot.AccumulatedGesture.X, Snapshot.AccumulatedGesture.Y, Snapshot.AccumulatedGesture.Length(),
@@ -91,6 +104,7 @@ void UCombatTelemetryComponent::TickComponent(float DeltaTime, ELevelTick TickTy
                 *StaticEnum<ECombatAttackPhase>()->GetNameStringByValue(static_cast<int64>(Snapshot.Phase)),
                 Snapshot.PhaseProgress * 100.0,
                 *TargetText, *ActualText, *WeaponStatus, Snapshot.FPS, Snapshot.FrameTimeMs,
+                Snapshot.PrimaryHandGapCm, Snapshot.SecondaryHandGapCm,
                 Snapshot.bMouseDeltaRoutedToWeapon ? TEXT("yes") : TEXT("no")));
     }
 
@@ -98,12 +112,13 @@ void UCombatTelemetryComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     if (LogAccumulator >= 1.0f && (Snapshot.RawMouseDelta.SizeSquared() > 0.0 || Snapshot.Phase != ECombatAttackPhase::Idle))
     {
         LogAccumulator = 0.0f;
-        UE_LOG(LogAMDMCombat, Log, TEXT("PIE Telemetry: Raw=(%.2f,%.2f) Normalized=(%.4f,%.4f) Accum=(%.4f,%.4f) Context=%d PreviewYaw=%.2f Phase=%d Progress=%.3f FPS=%.1f FrameMs=%.2f MouseToWeapon=%d"),
+        UE_LOG(LogAMDMCombat, Log, TEXT("PIE Telemetry: Raw=(%.2f,%.2f) Normalized=(%.4f,%.4f) Accum=(%.4f,%.4f) Context=%d PreviewYaw=%.2f Phase=%d Progress=%.3f FPS=%.1f FrameMs=%.2f HandsGap=%.1f/%.1f MouseToWeapon=%d"),
             Snapshot.RawMouseDelta.X, Snapshot.RawMouseDelta.Y,
             Snapshot.NormalizedGestureDelta.X, Snapshot.NormalizedGestureDelta.Y,
             Snapshot.AccumulatedGesture.X, Snapshot.AccumulatedGesture.Y,
             static_cast<int32>(Snapshot.Context), Snapshot.PreviewYaw,
             static_cast<int32>(Snapshot.Phase), Snapshot.PhaseProgress, Snapshot.FPS,
-            Snapshot.FrameTimeMs, Snapshot.bMouseDeltaRoutedToWeapon ? 1 : 0);
+            Snapshot.FrameTimeMs, Snapshot.PrimaryHandGapCm, Snapshot.SecondaryHandGapCm,
+            Snapshot.bMouseDeltaRoutedToWeapon ? 1 : 0);
     }
 }

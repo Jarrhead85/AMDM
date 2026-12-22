@@ -45,6 +45,7 @@ namespace
 UCombatInputComponent::UCombatInputComponent()
 {
     PrimaryComponentTick.bCanEverTick = false;
+    GestureTuning = CreateDefaultSubobject<UCombatGestureSettings>(TEXT("GestureTuning"));
     Settings.sectors = 8;
 }
 
